@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fusewall"
-version = "0.3.0"
+version = "0.4.0"
 description = "Local MCP runtime firewall with YAML policy guardrails, human-in-the-loop approvals, DLP secret redaction, loop circuit breaker, and signed SHA-256 audit logs."
 readme = "README.md"
 requires-python = ">=3.11"

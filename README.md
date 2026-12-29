@@ -4,12 +4,13 @@
 [![PyPI](https://img.shields.io/pypi/v/fusewall.svg)](https://pypi.org/project/fusewall/)
 [![Python](https://img.shields.io/pypi/pyversions/fusewall.svg)](https://pypi.org/project/fusewall/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![fusewall/fusewall MCP server](https://glama.ai/mcp/servers/fusewall/fusewall/badges/score.svg)](https://glama.ai/mcp/servers/fusewall/fusewall)
 
 **The local runtime firewall, secret redactor, and circuit breaker for MCP & AI Agents.**
 
 > Stop AI agents from leaking `.env` credentials to cloud LLMs, executing `DROP TABLE` / `rm -rf` mutations unapproved, or burning thousands of tokens in runaway tool loops — with **one drop-in command** and zero code changes to your MCP servers.
 
-**[Live Landing Page](https://fusewall.github.io/fusewall/)** · **[Install via PyPI (`uvx fusewall`)](https://pypi.org/project/fusewall/)** · **[Request FuseWall Pro / Team Early Access](https://github.com/fusewall/fusewall/issues/new?template=pro_early_access.yml)**
+**[Live Landing Page](https://fusewall.github.io/fusewall/)** · **[Install via PyPI (`uvx fusewall`)](https://pypi.org/project/fusewall/)** · **[Get FuseWall Pro ($19/mo)](https://buy.polar.sh/polar_cl_jJQ6NE4Fsl4vMxUpaPyyBxmuG5H3G58cBnExM3eGLpj)** · **[Get FuseWall Team ($99/mo)](https://buy.polar.sh/polar_cl_LUvQAE5IUDGnV6euwX2Dn03sUrfM3b9W4iV9J1LPVUe)**
 
 ---
 
@@ -28,7 +29,7 @@ FuseWall Core is **100% open-source (MIT)** and free forever for local developer
 | Streamable HTTP / Cloud Run Sidecar & IAM Bridge | — | ✅ | ✅ |
 | Centralized Team Dashboard, Shadow MCP Inventory & SIEM/S3 Export | — | — | ✅ |
 
-👉 **[Reserve Early Access / Pilot Pricing →](https://github.com/fusewall/fusewall/issues/new?template=pro_early_access.yml)** *(Founding teams lock in 40% early-adopter discount; Polar.sh / B2B invoicing supported.)*
+👉 **[Buy FuseWall Pro — $19/mo (Instant Polar License Key) →](https://buy.polar.sh/polar_cl_jJQ6NE4Fsl4vMxUpaPyyBxmuG5H3G58cBnExM3eGLpj)** &nbsp;|&nbsp; **[Buy FuseWall Team — $99/mo (15 Workstations) →](https://buy.polar.sh/polar_cl_LUvQAE5IUDGnV6euwX2Dn03sUrfM3b9W4iV9J1LPVUe)** &nbsp;|&nbsp; *[Need Custom Enterprise Deployment?](https://github.com/fusewall/fusewall/issues/new?template=pro_early_access.yml)*
 
 ---
 
@@ -77,6 +78,10 @@ uvx fusewall --policy examples/fusewall.yaml --port 4040 -- python3 my_mcp_serve
 
 # Verify cryptographic SHA-256 / HMAC-SHA256 integrity of an exported audit log
 uvx fusewall --verify-audit fusewall-audit-<session>.json
+
+# Activate a Polar.sh Pro/Team license key & load a built-in Enterprise Policy Pack
+uvx fusewall --activate-license FW_PRO_YOUR_KEY
+uvx fusewall --policy-pack sql-prod -- python3 my_db_mcp_server.py
 ```
 
 Then open **`http://localhost:4040`** in your browser to watch live JSON-RPC traffic, approve or deny sensitive tool calls, inspect DLP redactions, and export signed compliance reports (`/api/export` and `/api/export/report`).
@@ -155,6 +160,10 @@ Keep your existing MCP server intact — just prepend `uvx fusewall --` in:
 | `--no-dashboard` | `false` | Headless mode (proxy + DLP + circuit breaker without web UI) |
 | `--no-dlp` | `false` | Disable automatic in-transit secret redaction |
 | `--policy` | `None` | Path to `fusewall.yaml` policy file (also reads `FUSEWALL_POLICY` env var) |
+| `--policy-pack` | `None` | Load a built-in Pro/Team pack (`sql-prod`, `pci-hipaa`, `k8s-terraform`, `workstation-strict`) |
+| `--list-packs` | `false` | List available built-in Enterprise Policy Packs and exit |
+| `--activate-license` | `None` | Validate & cache a Polar.sh Pro/Team license key (`FW_PRO_...` / `FW_TEAM_...`) |
+| `--license-status` | `false` | Check active FuseWall license status and exit |
 | `--verify-audit` | `None` | Verify `SHA-256` / `HMAC-SHA256` seal of an exported audit JSON file and exit |
 | `--max-repeats` | `3` | Max consecutive identical `tools/call` allowed within window |
 | `--window-seconds` | `60` | Sliding time window in seconds for loop detection |
@@ -184,7 +193,8 @@ uv run python tests/demo_client.py
 - [x] **v0.1** — Transparent `stdio` JSON-RPC proxy, live WebSocket inspector, loop circuit breaker, JSON audit export
 - [x] **v0.2** — In-transit DLP secret redaction (`.env`, AWS, OpenAI/Anthropic, GitHub, DB URLs, JWT, private keys)
 - [x] **v0.3** — Custom YAML policy engine (`fusewall.yaml`), Human-in-the-Loop Dashboard Approvals (`Approve`/`Deny`), and cryptographically signed `SHA-256` / `HMAC-SHA256` audit reports + PDF compliance certificate
-- [ ] **v0.4 / Pro** — Streamable HTTP reverse-proxy & Google Cloud Run sidecar / IAM bridge (`uvx fusewall --cloud-run https://...`)
+- [x] **v0.4** — Polar.sh Pro/Team license validation (`--activate-license`) & built-in Enterprise Policy Packs (`sql-prod`, `pci-hipaa`, `k8s-terraform`, `workstation-strict`)
+- [ ] **v0.5 / Pro** — Streamable HTTP reverse-proxy & Google Cloud Run sidecar / IAM bridge (`uvx fusewall --cloud-run https://...`)
 - [ ] **FuseWall Team (Cloud)** — Centralized *Shadow MCP* visibility across engineering workstations, signed audit log streaming to SIEM/S3, and SOC 2 / ISO 27001 / EU AI Act compliance reporting
 
 ## License

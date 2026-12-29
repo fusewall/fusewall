@@ -94,11 +94,14 @@
           </svg>
         </div>
         <div class="min-w-0">
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2.5 flex-wrap">
             <h1 class="text-xl font-bold tracking-tight">FuseWall</h1>
             <span class="mono text-[11px] uppercase tracking-wider px-2 py-0.5 rounded bg-elevated border border-wire text-[#9AA3B2]">
               MCP STDIO FIREWALL
             </span>
+            <a id="license-pill" href="https://buy.polar.sh/polar_cl_jJQ6NE4Fsl4vMxUpaPyyBxmuG5H3G58cBnExM3eGLpj" target="_blank" rel="noopener noreferrer" class="mono text-[11px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#38BDF8]/10 hover:bg-[#38BDF8]/20 border border-[#38BDF8]/40 text-[#38BDF8] transition">
+              Upgrade to Pro
+            </a>
           </div>
           <p id="target-cmd" class="mono text-xs text-[#9AA3B2] mt-0.5 truncate max-w-2xl">
             Waiting for proxy connection...
@@ -245,6 +248,7 @@
       };
 
       const elTargetCmd = document.getElementById('target-cmd');
+      const elLicensePill = document.getElementById('license-pill');
       const elWsDot = document.getElementById('ws-dot');
       const elWsLabel = document.getElementById('ws-label');
       const elLatchPill = document.getElementById('latch-pill');
@@ -671,6 +675,16 @@
                 state.dlpEnabled = data.policy.dlp_enabled !== false;
                 const rulesPart = data.policy.policy_loaded ? ` · YAML Rules: ${data.policy.policy_rules_count}` : '';
                 elPolicyMeta.textContent = `Circuit Breaker Policy: max ${data.policy.max_identical_calls} identical consecutive calls / ${data.policy.window_seconds}s (${data.policy.error_mode})${rulesPart}`;
+              }
+              if (data.license && elLicensePill) {
+                if (data.license.active) {
+                  elLicensePill.textContent = `${String(data.license.tier || 'pro').toUpperCase()} ACTIVE`;
+                  elLicensePill.removeAttribute('href');
+                  elLicensePill.className = 'mono text-[11px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#10B981]/15 border border-[#10B981]/40 text-[#10B981]';
+                } else if (data.license.upgrade_url) {
+                  elLicensePill.textContent = 'Upgrade to Pro';
+                  elLicensePill.href = data.license.upgrade_url;
+                }
               }
               state.eventsById.clear();
               state.order = [];

@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from fusewall.breaker import CircuitBreakerConfig
+from fusewall.license import DEFAULT_UPGRADE_URL, LicenseStatus
 from fusewall.policy import ApprovalManager
 from fusewall.telemetry import TelemetryStore, render_compliance_report_html
 
@@ -49,6 +50,7 @@ def create_dashboard_app(
     dlp_enabled: bool = True,
     approvals: ApprovalManager | None = None,
     policy_metadata: dict[str, Any] | None = None,
+    license_status: LicenseStatus | None = None,
 ) -> FastAPI:
     """Build the FastAPI application serving the live FuseWall inspector UI and audit API."""
     app = FastAPI(title="FuseWall Inspector", docs_url=None, redoc_url=None)
@@ -57,6 +59,8 @@ def create_dashboard_app(
         "dlp_enabled": dlp_enabled,
         **(policy_metadata or {"policy_loaded": False, "policy_rules_count": 0}),
     }
+    lic_obj = license_status or LicenseStatus(active=False, tier="community")
+    license_dict = {**lic_obj.to_dict(), "upgrade_url": DEFAULT_UPGRADE_URL}
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:
@@ -81,6 +85,7 @@ def create_dashboard_app(
                 "started_at": telemetry.started_at,
                 "target_command": telemetry.target_command,
                 "policy": policy_dict,
+                "license": license_dict,
                 "stats": telemetry.get_stats(),
                 "events": [evt.to_dict() for evt in telemetry.events],
             }
@@ -134,6 +139,7 @@ def create_dashboard_app(
                     "started_at": telemetry.started_at,
                     "target_command": telemetry.target_command,
                     "policy": policy_dict,
+                    "license": license_dict,
                     "stats": telemetry.get_stats(),
                     "events": [evt.to_dict() for evt in telemetry.events],
                 }

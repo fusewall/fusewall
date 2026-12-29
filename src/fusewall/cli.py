@@ -14,6 +14,13 @@ from typing import Sequence
 from fusewall import __version__
 from fusewall.breaker import CircuitBreakerConfig, LoopCircuitBreaker
 from fusewall.dlp import DLPScanner
+from fusewall.license import (
+    DEFAULT_UPGRADE_URL,
+    LicenseStatus,
+    get_current_license_status,
+    validate_license_online,
+)
+from fusewall.packs import ENTERPRISE_PACKS, list_enterprise_packs, load_enterprise_pack
 from fusewall.policy import ApprovalManager, PolicyConfigBundle, PolicyEngine
 from fusewall.proxy import StdioProxy
 from fusewall.server import DashboardRunner, create_dashboard_app
@@ -88,6 +95,28 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Path to declarative YAML/JSON security policy file (fusewall.yaml) [env: FUSEWALL_POLICY]",
     )
     parser.add_argument(
+        "--policy-pack",
+        choices=sorted(ENTERPRISE_PACKS.keys()),
+        default=None,
+        help="Load a built-in FuseWall Pro/Team Enterprise Policy Pack (requires active license)",
+    )
+    parser.add_argument(
+        "--list-packs",
+        action="store_true",
+        help="List available FuseWall Enterprise Policy Packs and exit",
+    )
+    parser.add_argument(
+        "--activate-license",
+        default=None,
+        metavar="LICENSE_KEY",
+        help="Validate and activate a Polar.sh FuseWall Pro/Team license key and exit",
+    )
+    parser.add_argument(
+        "--license-status",
+        action="store_true",
+        help="Check current FuseWall Pro/Team license status and exit",
+    )
+    parser.add_argument(
         "--verify-audit",
         default=None,
         metavar="AUDIT_JSON",
@@ -109,6 +138,7 @@ async def _async_main(
     no_dlp: bool,
     breaker_config: CircuitBreakerConfig,
     policy_bundle: PolicyConfigBundle | None = None,
+    license_status: LicenseStatus | None = None,
 ) -> int:
     telemetry = TelemetryStore(target_command=target_cmd)
     breaker = LoopCircuitBreaker(config=breaker_config)
@@ -143,6 +173,7 @@ async def _async_main(
             dlp_enabled=dlp_enabled,
             approvals=approvals,
             policy_metadata=policy_engine.to_metadata() if policy_engine is not None else None,
+            license_status=license_status,
         )
         dashboard = DashboardRunner(app=app, host=host, port=port)
         await dashboard.start()
@@ -180,8 +211,27 @@ def _run_verify_audit(audit_path: str) -> int:
     return 1
 
 
+def _merge_bundles(primary: PolicyConfigBundle, secondary: PolicyConfigBundle) -> PolicyConfigBundle:
+    """Merge an Enterprise Policy Pack with a user's custom fusewall.yaml."""
+    merged_engine = PolicyEngine(
+        rules=primary.engine.rules + secondary.engine.rules,
+        source_path=f"{primary.source_path}+{secondary.source_path}",
+    )
+    merged_dlp = list(primary.dlp_custom_rules) + list(secondary.dlp_custom_rules)
+    merged_breaker = {**primary.breaker_overrides, **secondary.breaker_overrides}
+    dlp_enabled = secondary.dlp_enabled if secondary.dlp_enabled is not None else primary.dlp_enabled
+    return PolicyConfigBundle(
+        engine=merged_engine,
+        source_path=merged_engine.source_path,
+        dlp_enabled=dlp_enabled,
+        dlp_custom_rules=merged_dlp,
+        breaker_overrides=merged_breaker,
+    )
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     _configure_stderr_logging()
+    logger = logging.getLogger("fusewall.cli")
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     own_argv, target_cmd = _split_argv(raw_argv)
 
@@ -190,6 +240,36 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if ns.verify_audit:
         return _run_verify_audit(ns.verify_audit)
+
+    if ns.list_packs:
+        for pack in list_enterprise_packs():
+            logger.info("  %-20s — %s (%s)", pack["name"], pack["title"], pack["summary"])
+        return 0
+
+    if ns.activate_license:
+        status = validate_license_online(ns.activate_license)
+        if status.active:
+            logger.info(
+                "FuseWall %s license activated (%s). Enterprise policy packs unlocked!",
+                status.tier.upper(),
+                status.display_key,
+            )
+            return 0
+        logger.error("License activation failed: %s", status.error or "Invalid key")
+        return 1
+
+    if ns.license_status:
+        status = get_current_license_status()
+        if status.active:
+            logger.info(
+                "FuseWall License: ACTIVE (%s | key=%s | source=%s)",
+                status.tier.upper(),
+                status.display_key,
+                status.source,
+            )
+            return 0
+        logger.info("FuseWall License: Community (MIT). Upgrade at %s", DEFAULT_UPGRADE_URL)
+        return 1
 
     if not target_cmd:
         remainder = list(ns.command)
@@ -200,11 +280,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not target_cmd:
         parser.error("Missing target MCP server command. Usage: fusewall -- <command> [args...]")
 
-    policy_path = ns.policy or os.environ.get("FUSEWALL_POLICY")
+    license_status = get_current_license_status()
+
     policy_bundle: PolicyConfigBundle | None = None
+    if ns.policy_pack:
+        if not license_status.active:
+            logger.error(
+                "Enterprise Policy Pack '%s' requires an active FuseWall Pro or Team license.\n"
+                "Get a license key at %s and activate with: fusewall --activate-license FW_PRO_...",
+                ns.policy_pack,
+                DEFAULT_UPGRADE_URL,
+            )
+            return 2
+        policy_bundle = load_enterprise_pack(ns.policy_pack)
+
+    policy_path = ns.policy or os.environ.get("FUSEWALL_POLICY")
     if policy_path:
         try:
-            policy_bundle = PolicyEngine.from_yaml_file(policy_path)
+            file_bundle = PolicyEngine.from_yaml_file(policy_path)
+            policy_bundle = _merge_bundles(policy_bundle, file_bundle) if policy_bundle else file_bundle
         except Exception as exc:
             parser.error(f"Failed to load policy file '{policy_path}': {exc}")
 
@@ -236,6 +330,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 no_dlp=ns.no_dlp,
                 breaker_config=breaker_config,
                 policy_bundle=policy_bundle,
+                license_status=license_status,
             )
         )
     except KeyboardInterrupt:
