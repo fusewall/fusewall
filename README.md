@@ -9,6 +9,12 @@
 
 > Stop AI agents from leaking `.env` credentials to cloud LLMs or burning thousands of tokens in runaway tool loops — with **one drop-in command** and zero code changes to your MCP servers.
 
+![FuseWall Live X-Ray Console, Circuit Breaker & DLP Shield](https://raw.githubusercontent.com/fusewall/fusewall/main/docs/dashboard.png)
+
+*Live inspector showing a tripped loop circuit breaker (`BLOCKED`) and 4 in-transit credentials automatically redacted (`DLP (4)`).*
+
+![FuseWall In-Transit DLP Secret Redaction Detail](https://raw.githubusercontent.com/fusewall/fusewall/main/docs/dlp-redaction.png)
+
 ---
 
 ## Why FuseWall? (The Blind Spot in Local AI Agents)
