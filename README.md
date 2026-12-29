@@ -1,5 +1,10 @@
 # FuseWall
 
+[![CI](https://github.com/fusewall/fusewall/actions/workflows/ci.yml/badge.svg)](https://github.com/fusewall/fusewall/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/fusewall.svg)](https://pypi.org/project/fusewall/)
+[![Python](https://img.shields.io/pypi/pyversions/fusewall.svg)](https://pypi.org/project/fusewall/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **The local runtime firewall, secret redactor, and circuit breaker for MCP & AI Agents.**
 
 > Stop AI agents from leaking `.env` credentials to cloud LLMs or burning thousands of tokens in runaway tool loops — with **one drop-in command** and zero code changes to your MCP servers.
