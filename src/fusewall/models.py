@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-EventStatus = Literal["PENDING", "OK", "ERROR", "BLOCKED"]
+EventStatus = Literal["PENDING", "AWAITING_APPROVAL", "OK", "ERROR", "BLOCKED"]
+ApprovalStatus = Literal["PENDING", "APPROVED", "DENIED", "TIMEOUT"]
 Direction = Literal["client->server", "server->client"]
 
 
@@ -28,6 +29,8 @@ class TraceEvent:
     response_payload: Any = None
     block_reason: str | None = None
     redactions: list[str] = field(default_factory=list)
+    policy_rule: str | None = None
+    approval_status: ApprovalStatus | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable representation suitable for WebSocket & audit logs."""
@@ -47,4 +50,6 @@ class TraceEvent:
             "response_payload": self.response_payload,
             "block_reason": self.block_reason,
             "redactions": self.redactions,
+            "policy_rule": self.policy_rule,
+            "approval_status": self.approval_status,
         }

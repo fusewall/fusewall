@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
+import os
 import sys
+from pathlib import Path
 from typing import Sequence
 
 from fusewall import __version__
 from fusewall.breaker import CircuitBreakerConfig, LoopCircuitBreaker
 from fusewall.dlp import DLPScanner
+from fusewall.policy import ApprovalManager, PolicyConfigBundle, PolicyEngine
 from fusewall.proxy import StdioProxy
 from fusewall.server import DashboardRunner, create_dashboard_app
-from fusewall.telemetry import TelemetryStore
+from fusewall.telemetry import TelemetryStore, verify_audit_log
 
 
 def _configure_stderr_logging() -> None:
@@ -79,6 +83,17 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Disable automatic in-transit secret redaction (DLP shield)",
     )
     parser.add_argument(
+        "--policy",
+        default=None,
+        help="Path to declarative YAML/JSON security policy file (fusewall.yaml) [env: FUSEWALL_POLICY]",
+    )
+    parser.add_argument(
+        "--verify-audit",
+        default=None,
+        metavar="AUDIT_JSON",
+        help="Verify cryptographic SHA-256 / HMAC-SHA256 integrity of an exported audit JSON file and exit",
+    )
+    parser.add_argument(
         "command",
         nargs=argparse.REMAINDER,
         help="Target MCP server command (recommended after `--`)",
@@ -93,15 +108,31 @@ async def _async_main(
     no_dashboard: bool,
     no_dlp: bool,
     breaker_config: CircuitBreakerConfig,
+    policy_bundle: PolicyConfigBundle | None = None,
 ) -> int:
     telemetry = TelemetryStore(target_command=target_cmd)
     breaker = LoopCircuitBreaker(config=breaker_config)
-    dlp = None if no_dlp else DLPScanner()
+
+    dlp_enabled = not no_dlp
+    if dlp_enabled and policy_bundle is not None and policy_bundle.dlp_enabled is False:
+        dlp_enabled = False
+
+    if not dlp_enabled:
+        dlp: DLPScanner | None = None
+    elif policy_bundle is not None and policy_bundle.dlp_custom_rules:
+        dlp = DLPScanner.with_custom_rules(policy_bundle.dlp_custom_rules)
+    else:
+        dlp = DLPScanner()
+
+    approvals = ApprovalManager(interactive_enabled=False)
+    policy_engine = policy_bundle.engine if policy_bundle is not None else None
     proxy = StdioProxy(
         target_command=target_cmd,
         telemetry=telemetry,
         breaker=breaker,
         dlp=dlp,
+        policy=policy_engine,
+        approvals=approvals,
     )
 
     dashboard: DashboardRunner | None = None
@@ -109,16 +140,44 @@ async def _async_main(
         app = create_dashboard_app(
             telemetry=telemetry,
             breaker_config=breaker_config,
-            dlp_enabled=not no_dlp,
+            dlp_enabled=dlp_enabled,
+            approvals=approvals,
+            policy_metadata=policy_engine.to_metadata() if policy_engine is not None else None,
         )
         dashboard = DashboardRunner(app=app, host=host, port=port)
         await dashboard.start()
+        approvals.interactive_enabled = dashboard.bound_ok
 
     try:
         return await proxy.run()
     finally:
         if dashboard is not None:
             await dashboard.stop()
+
+
+def _run_verify_audit(audit_path: str) -> int:
+    logger = logging.getLogger("fusewall.cli")
+    path = Path(audit_path)
+    if not path.is_file():
+        logger.error("Audit file not found: %s", path)
+        return 1
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        logger.error("Failed to parse audit JSON '%s': %s", path, exc)
+        return 1
+
+    if verify_audit_log(payload):
+        integrity = payload.get("integrity") or {}
+        logger.info(
+            "AUDIT VERIFIED (%s): %s",
+            integrity.get("algorithm", "SHA-256"),
+            integrity.get("canonical_json_sha256", ""),
+        )
+        return 0
+
+    logger.error("AUDIT TAMPER DETECTED: integrity seal verification failed for %s", path)
+    return 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -129,6 +188,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     ns = parser.parse_args(own_argv)
 
+    if ns.verify_audit:
+        return _run_verify_audit(ns.verify_audit)
+
     if not target_cmd:
         remainder = list(ns.command)
         if remainder and remainder[0] == "--":
@@ -138,10 +200,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not target_cmd:
         parser.error("Missing target MCP server command. Usage: fusewall -- <command> [args...]")
 
+    policy_path = ns.policy or os.environ.get("FUSEWALL_POLICY")
+    policy_bundle: PolicyConfigBundle | None = None
+    if policy_path:
+        try:
+            policy_bundle = PolicyEngine.from_yaml_file(policy_path)
+        except Exception as exc:
+            parser.error(f"Failed to load policy file '{policy_path}': {exc}")
+
+    max_repeats = ns.max_repeats
+    window_seconds = ns.window_seconds
+    error_mode = ns.error_mode
+    if policy_bundle is not None and policy_bundle.breaker_overrides:
+        ov = policy_bundle.breaker_overrides
+        if "--max-repeats" not in own_argv and "max_identical_calls" in ov:
+            max_repeats = int(ov["max_identical_calls"])
+        if "--window-seconds" not in own_argv and "window_seconds" in ov:
+            window_seconds = float(ov["window_seconds"])
+        if "--error-mode" not in own_argv and ov.get("error_mode") in ("jsonrpc", "tool"):
+            error_mode = ov["error_mode"]
+
     breaker_config = CircuitBreakerConfig(
-        max_identical_calls=max(1, ns.max_repeats),
-        window_seconds=max(1.0, ns.window_seconds),
-        error_mode=ns.error_mode,
+        max_identical_calls=max(1, max_repeats),
+        window_seconds=max(1.0, window_seconds),
+        error_mode=error_mode,
     )
 
     try:
@@ -153,6 +235,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 no_dashboard=ns.no_dashboard,
                 no_dlp=ns.no_dlp,
                 breaker_config=breaker_config,
+                policy_bundle=policy_bundle,
             )
         )
     except KeyboardInterrupt:

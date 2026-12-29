@@ -8,11 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from fusewall.breaker import CircuitBreakerConfig
-from fusewall.telemetry import TelemetryStore
+from fusewall.policy import ApprovalManager
+from fusewall.telemetry import TelemetryStore, render_compliance_report_html
 
 logger = logging.getLogger("fusewall.server")
 
@@ -46,10 +47,16 @@ def create_dashboard_app(
     telemetry: TelemetryStore,
     breaker_config: CircuitBreakerConfig,
     dlp_enabled: bool = True,
+    approvals: ApprovalManager | None = None,
+    policy_metadata: dict[str, Any] | None = None,
 ) -> FastAPI:
     """Build the FastAPI application serving the live FuseWall inspector UI and audit API."""
     app = FastAPI(title="FuseWall Inspector", docs_url=None, redoc_url=None)
-    policy_dict = {**breaker_config.to_dict(), "dlp_enabled": dlp_enabled}
+    policy_dict = {
+        **breaker_config.to_dict(),
+        "dlp_enabled": dlp_enabled,
+        **(policy_metadata or {"policy_loaded": False, "policy_rules_count": 0}),
+    }
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:
@@ -87,6 +94,33 @@ def create_dashboard_app(
             content=payload,
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
+
+    @app.get("/api/export/report", response_class=HTMLResponse)
+    async def export_compliance_report() -> HTMLResponse:
+        payload = telemetry.export_audit_log(policy=policy_dict)
+        return HTMLResponse(content=render_compliance_report_html(payload))
+
+    @app.get("/api/approvals")
+    async def list_approvals() -> JSONResponse:
+        pending = approvals.list_pending() if approvals is not None else []
+        return JSONResponse({"pending": pending})
+
+    @app.post("/api/approvals/{event_id}/decide")
+    async def decide_approval(event_id: str, request: Request) -> JSONResponse:
+        if approvals is None:
+            return JSONResponse({"error": "Approval manager not enabled"}, status_code=404)
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        approved = bool(body.get("approved")) if isinstance(body, dict) else False
+        resolved = approvals.decide(event_id, approved=approved)
+        if not resolved:
+            return JSONResponse(
+                {"error": f"No pending approval found for {event_id}"},
+                status_code=404,
+            )
+        return JSONResponse({"status": "ok", "event_id": event_id, "approved": approved})
 
     @app.websocket("/ws")
     async def websocket_stream(ws: WebSocket) -> None:
@@ -135,12 +169,14 @@ class DashboardRunner:
         # Prevent Uvicorn from overriding the CLI proxy's signal handlers.
         self._server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
         self._task: asyncio.Task[None] | None = None
+        self.bound_ok: bool = False
 
     async def start(self) -> None:
         async def _serve_safely() -> None:
             try:
                 await self._server.serve()
             except (OSError, SystemExit) as exc:
+                self.bound_ok = False
                 logger.warning(
                     "Dashboard could not bind http://%s:%d (%s); continuing stdio proxy without web UI.",
                     self.host,
@@ -150,8 +186,9 @@ class DashboardRunner:
 
         self._task = asyncio.create_task(_serve_safely(), name="fusewall-dashboard")
         # Yield once so socket bind / startup begins immediately.
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.08)
         if not self._task.done():
+            self.bound_ok = True
             logger.info("Dashboard active at http://%s:%d", self.host, self.port)
 
     async def stop(self) -> None:

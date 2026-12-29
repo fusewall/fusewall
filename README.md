@@ -7,7 +7,30 @@
 
 **The local runtime firewall, secret redactor, and circuit breaker for MCP & AI Agents.**
 
-> Stop AI agents from leaking `.env` credentials to cloud LLMs or burning thousands of tokens in runaway tool loops — with **one drop-in command** and zero code changes to your MCP servers.
+> Stop AI agents from leaking `.env` credentials to cloud LLMs, executing `DROP TABLE` / `rm -rf` mutations unapproved, or burning thousands of tokens in runaway tool loops — with **one drop-in command** and zero code changes to your MCP servers.
+
+**[Live Landing Page](https://fusewall.github.io/fusewall/)** · **[Install via PyPI (`uvx fusewall`)](https://pypi.org/project/fusewall/)** · **[Request FuseWall Pro / Team Early Access](https://github.com/fusewall/fusewall/issues/new?template=pro_early_access.yml)**
+
+---
+
+## FuseWall Open-Core vs. Pro & Team (Early Access)
+
+FuseWall Core is **100% open-source (MIT)** and free forever for local developer protection. For teams shipping AI agents into production or preparing for **SOC 2 / ISO 27001 / EU AI Act** audits, early-access plans are open now:
+
+| Capability | Community (MIT) — **$0** | FuseWall Pro — **$19/mo** | FuseWall Team — **$99/mo** *(up to 10 seats)* |
+| :--- | :---: | :---: | :---: |
+| Transparent `stdio` proxy + Live X-Ray (`localhost:4040`) | ✅ | ✅ | ✅ |
+| In-Transit DLP secret redaction (`.env`, AWS, OpenAI, DB URLs) | ✅ | ✅ | ✅ |
+| Loop Circuit Breaker + `fusewall.yaml` policy engine | ✅ | ✅ | ✅ |
+| Human-in-the-Loop Dashboard Approvals (`Approve` / `Deny`) | ✅ | ✅ | ✅ |
+| Signed `SHA-256` / `HMAC-SHA256` Audit JSON + Printable PDF Report | ✅ | ✅ | ✅ |
+| Managed Enterprise Policy Packs (SQL/K8s/Terraform/PCI/HIPAA) | — | ✅ | ✅ |
+| Streamable HTTP / Cloud Run Sidecar & IAM Bridge | — | ✅ | ✅ |
+| Centralized Team Dashboard, Shadow MCP Inventory & SIEM/S3 Export | — | — | ✅ |
+
+👉 **[Reserve Early Access / Pilot Pricing →](https://github.com/fusewall/fusewall/issues/new?template=pro_early_access.yml)** *(Founding teams lock in 40% early-adopter discount; Polar.sh / B2B invoicing supported.)*
+
+---
 
 ![FuseWall Live X-Ray Console, Circuit Breaker & DLP Shield](https://raw.githubusercontent.com/fusewall/fusewall/main/docs/dashboard.png)
 
@@ -46,18 +69,24 @@ Traditional cloud API gateways (Cloudflare, Kong, AWS) **cannot see local `stdio
 Wrap any existing MCP server command with `fusewall --`:
 
 ```bash
-# Run directly with uvx (once published on PyPI)
+# Run directly with uvx (zero install)
 uvx fusewall -- <your-mcp-server-command> [args...]
 
-# Example wrapping a local Python MCP server
-uv run fusewall --port 4040 -- python my_mcp_server.py
+# Enforce declarative YAML policies + Human-in-the-Loop Dashboard Approvals
+uvx fusewall --policy examples/fusewall.yaml --port 4040 -- python3 my_mcp_server.py
+
+# Verify cryptographic SHA-256 / HMAC-SHA256 integrity of an exported audit log
+uvx fusewall --verify-audit fusewall-audit-<session>.json
 ```
 
-Then open **`http://localhost:4040`** in your browser to watch live JSON-RPC traffic, DLP redactions, and circuit-breaker trips in real time.
+Then open **`http://localhost:4040`** in your browser to watch live JSON-RPC traffic, approve or deny sensitive tool calls, inspect DLP redactions, and export signed compliance reports (`/api/export` and `/api/export/report`).
 
-### Drop-in Setup for Claude Desktop & Cursor
+### Drop-in Setup for Google Antigravity (`agy`), Claude Desktop & Cursor
 
-Keep your existing MCP server intact — just prepend `uvx fusewall --` in `claude_desktop_config.json` or `.cursor/mcp.json`:
+Keep your existing MCP server intact — just prepend `uvx fusewall --` in:
+- **Google Antigravity (`agy`)**: `~/.gemini/config/mcp_config.json` (then run `/mcp` in CLI)
+- **Claude Desktop**: `claude_desktop_config.json`
+- **Cursor**: `.cursor/mcp.json`
 
 ```json
 {
@@ -68,8 +97,10 @@ Keep your existing MCP server intact — just prepend `uvx fusewall --` in `clau
         "fusewall",
         "--port",
         "4040",
+        "--policy",
+        "/path/to/fusewall.yaml",
         "--",
-        "python",
+        "python3",
         "/path/to/your_mcp_server.py"
       ]
     }
@@ -81,6 +112,9 @@ Keep your existing MCP server intact — just prepend `uvx fusewall --` in `clau
 
 ## Core Capabilities
 
+- **Declarative YAML Policy Engine (`--policy fusewall.yaml`)**: Block destructive calls (`DROP TABLE`, `TRUNCATE`, `rm -rf`, `/etc/shadow`, `.ssh/id_*`) before they ever touch your MCP server, and define custom enterprise DLP regexes with zero external dependencies.
+- **Human-in-the-Loop Dashboard Approvals**: Mark sensitive mutations (`DELETE FROM`, `UPDATE`, `ALTER TABLE`) as `action: approve` in `fusewall.yaml`. FuseWall pauses the `tools/call` in transit, raises a live **Approve / Deny** banner at `http://localhost:4040`, and fails closed if denied, timed out, or headless.
+- **Cryptographically Signed Audit Reports (`SHA-256` / `HMAC-SHA256`)**: Every `/api/export` JSON log includes a canonical `SHA-256` digest (plus optional `HMAC-SHA256` when `FUSEWALL_SIGNING_KEY` is set) verifiable via `fusewall --verify-audit <file.json>`, alongside a print-to-PDF Compliance Certificate at `/api/export/report`.
 - **In-Transit DLP Wall (Enabled by Default)**: Recursively scans MCP responses before they reach the LLM and masks leaked secrets without breaking JSON-RPC framing:
   - `AWS_ACCESS_KEY` (`AKIA...` / `ASIA...`)
   - `OPENAI_API_KEY` (`sk-...`, `sk-proj-...`) & `ANTHROPIC_API_KEY` (`sk-ant-...`)
@@ -120,6 +154,8 @@ Keep your existing MCP server intact — just prepend `uvx fusewall --` in `clau
 | `--port` | `4040` | Dashboard HTTP/WebSocket port |
 | `--no-dashboard` | `false` | Headless mode (proxy + DLP + circuit breaker without web UI) |
 | `--no-dlp` | `false` | Disable automatic in-transit secret redaction |
+| `--policy` | `None` | Path to `fusewall.yaml` policy file (also reads `FUSEWALL_POLICY` env var) |
+| `--verify-audit` | `None` | Verify `SHA-256` / `HMAC-SHA256` seal of an exported audit JSON file and exit |
 | `--max-repeats` | `3` | Max consecutive identical `tools/call` allowed within window |
 | `--window-seconds` | `60` | Sliding time window in seconds for loop detection |
 | `--error-mode` | `jsonrpc` | Blocked response format: `jsonrpc` (error `-32000`) or `tool` (`isError: true`) |
@@ -147,7 +183,8 @@ uv run python tests/demo_client.py
 
 - [x] **v0.1** — Transparent `stdio` JSON-RPC proxy, live WebSocket inspector, loop circuit breaker, JSON audit export
 - [x] **v0.2** — In-transit DLP secret redaction (`.env`, AWS, OpenAI/Anthropic, GitHub, DB URLs, JWT, private keys)
-- [ ] **v0.3** — Custom YAML policy engine (`fusewall.yaml`) & Human-in-the-Loop approvals for destructive tool calls (`DROP`, `DELETE`, `rm`)
+- [x] **v0.3** — Custom YAML policy engine (`fusewall.yaml`), Human-in-the-Loop Dashboard Approvals (`Approve`/`Deny`), and cryptographically signed `SHA-256` / `HMAC-SHA256` audit reports + PDF compliance certificate
+- [ ] **v0.4 / Pro** — Streamable HTTP reverse-proxy & Google Cloud Run sidecar / IAM bridge (`uvx fusewall --cloud-run https://...`)
 - [ ] **FuseWall Team (Cloud)** — Centralized *Shadow MCP* visibility across engineering workstations, signed audit log streaming to SIEM/S3, and SOC 2 / ISO 27001 / EU AI Act compliance reporting
 
 ## License

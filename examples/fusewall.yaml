@@ -1,0 +1,40 @@
+# FuseWall Declarative Security Policy (v0.3.0)
+# Load with: uvx fusewall --policy examples/fusewall.yaml -- <your-mcp-server>
+version: "1"
+
+circuit_breaker:
+  max_identical_calls: 3
+  window_seconds: 60
+  error_mode: jsonrpc # "jsonrpc" or "tool"
+
+dlp:
+  enabled: true
+  custom_rules:
+    - name: INTERNAL_CORP_TOKEN
+      pattern: 'FW_INTERNAL_[A-Z0-9]{10,}'
+
+rules:
+  # 1. Hard-block destructive SQL statements before they reach any database MCP server
+  - name: block-destructive-sql
+    action: block
+    tools: ["*"]
+    argument_patterns:
+      - '(?i)\b(DROP\s+TABLE|DROP\s+DATABASE|TRUNCATE\s+TABLE)\b'
+    reason: "Destructive SQL statements (DROP/TRUNCATE) are prohibited by policy."
+
+  # 2. Hard-block dangerous shell commands and sensitive OS credential paths
+  - name: block-sensitive-paths-and-rm
+    action: block
+    tools: ["*"]
+    argument_patterns:
+      - '(?i)(rm\s+-rf\s+/|/etc/shadow|/etc/passwd|\.ssh/id_)'
+    reason: "Access to sensitive system credentials or destructive rm -rf is blocked."
+
+  # 3. Require live Human-in-the-Loop approval in Dashboard (localhost:4040) for mutating ops
+  - name: approve-data-mutations
+    action: approve
+    tools: ["execute_*", "delete_*", "write_*", "run_*"]
+    argument_patterns:
+      - '(?i)\b(DELETE\s+FROM|UPDATE\s+\w+\s+SET|ALTER\s+TABLE)\b'
+    timeout_seconds: 60
+    reason: "Mutating operation requires operator Approve/Deny in FuseWall Dashboard."

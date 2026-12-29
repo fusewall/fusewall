@@ -112,6 +112,19 @@
           <span id="ws-label">Connecting WS...</span>
         </div>
 
+        <a
+          id="btn-report"
+          href="/api/export/report"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/40 text-[#10B981] text-xs font-semibold tracking-wide transition cursor-pointer"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          Compliance Report (PDF)
+        </a>
+
         <button
           id="btn-export"
           type="button"
@@ -178,6 +191,9 @@
       </div>
     </section>
 
+    <!-- Pending Human-in-the-Loop Approvals Banner -->
+    <section id="approval-banner" class="hidden rounded-xl border border-[#F59E0B]/50 bg-[#F59E0B]/10 p-4 space-y-3"></section>
+
     <!-- Filter Controls -->
     <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="flex items-center gap-2 flex-wrap" id="filter-buttons">
@@ -186,6 +202,7 @@
         <button data-filter="ERROR" class="filter-btn px-3 py-1.5 rounded-md text-xs font-semibold border border-wire bg-panel text-[#9AA3B2] hover:text-white cursor-pointer">Error</button>
         <button data-filter="BLOCKED" class="filter-btn px-3 py-1.5 rounded-md text-xs font-semibold border border-wire bg-panel text-[#9AA3B2] hover:text-white cursor-pointer">Blocked</button>
         <button data-filter="REDACTED" class="filter-btn px-3 py-1.5 rounded-md text-xs font-semibold border border-wire bg-panel text-[#9AA3B2] hover:text-white cursor-pointer">Redacted</button>
+        <button data-filter="AWAITING_APPROVAL" class="filter-btn px-3 py-1.5 rounded-md text-xs font-semibold border border-wire bg-panel text-[#9AA3B2] hover:text-white cursor-pointer">Approval</button>
       </div>
 
       <div class="flex items-center gap-2">
@@ -235,6 +252,7 @@
       const elPolicyMeta = document.getElementById('policy-meta');
       const elTimelineList = document.getElementById('timeline-list');
       const elTimelineEmpty = document.getElementById('timeline-empty');
+      const elApprovalBanner = document.getElementById('approval-banner');
       const elSearch = document.getElementById('search-input');
 
       const statEls = {
@@ -253,6 +271,25 @@
         return parts[1] ? parts[1].replace('Z', '') : isoStr;
       }
 
+      function sanitizeHomePath(cmdStr) {
+        return String(cmdStr || '').replace(/\/(?:home|Users)\/[^/\s]+/g, '~');
+      }
+
+      async function sendApprovalDecision(eventId, approved, btnGroup) {
+        if (btnGroup) {
+          btnGroup.querySelectorAll('button').forEach((b) => { b.disabled = true; b.classList.add('opacity-50'); });
+        }
+        try {
+          await fetch(`/api/approvals/${encodeURIComponent(eventId)}/decide`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ approved: Boolean(approved) }),
+          });
+        } catch (err) {
+          console.error('FuseWall approval request failed:', err);
+        }
+      }
+
       function statusBadgeConfig(status) {
         switch (status) {
           case 'OK':
@@ -261,6 +298,8 @@
             return { label: 'ERROR', cls: 'bg-[#F59E0B]/15 text-[#F59E0B] border-[#F59E0B]/40' };
           case 'BLOCKED':
             return { label: 'BLOCKED', cls: 'bg-[#EF4444]/15 text-[#EF4444] border-[#EF4444]/40' };
+          case 'AWAITING_APPROVAL':
+            return { label: 'APPROVAL', cls: 'bg-[#F59E0B]/20 text-[#FCD34D] border-[#F59E0B]/60' };
           default:
             return { label: 'PENDING', cls: 'bg-[#38BDF8]/15 text-[#38BDF8] border-[#38BDF8]/40' };
         }
@@ -386,6 +425,23 @@
           colStatus.appendChild(dlpBadge);
         }
 
+        if (evt.policy_rule) {
+          const ruleBadge = document.createElement('span');
+          ruleBadge.className = 'inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-elevated border-wire text-[#9AA3B2]';
+          ruleBadge.textContent = `RULE: ${evt.policy_rule}`;
+          colStatus.appendChild(ruleBadge);
+        }
+
+        if (evt.approval_status && evt.approval_status !== 'PENDING') {
+          const appBadge = document.createElement('span');
+          const approvedOk = evt.approval_status === 'APPROVED';
+          appBadge.className = approvedOk
+            ? 'inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981]'
+            : 'inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-[#EF4444]/15 border-[#EF4444]/40 text-[#FCA5A5]';
+          appBadge.textContent = evt.approval_status;
+          colStatus.appendChild(appBadge);
+        }
+
         // Column 4: Latency
         const colLatency = document.createElement('div');
         colLatency.className = 'col-span-2 text-right text-[#9AA3B2]';
@@ -407,7 +463,39 @@
         const body = document.createElement('div');
         body.className = 'px-4 pb-4 pt-2 border-t border-wire/60 bg-[#14171B] space-y-3';
 
-        if (evt.block_reason) {
+        if (evt.status === 'AWAITING_APPROVAL') {
+          const gateRow = document.createElement('div');
+          gateRow.className = 'flex flex-wrap items-center justify-between gap-3 rounded-md border border-[#F59E0B]/50 bg-[#F59E0B]/10 px-3 py-2.5';
+          const gateMsg = document.createElement('span');
+          gateMsg.className = 'mono text-xs text-[#FCD34D]';
+          gateMsg.textContent = evt.block_reason || 'Human approval required before forwarding to MCP server.';
+          const btnGroup = document.createElement('div');
+          btnGroup.className = 'flex items-center gap-2 shrink-0';
+
+          const btnApprove = document.createElement('button');
+          btnApprove.type = 'button';
+          btnApprove.className = 'px-3 py-1 rounded bg-[#10B981]/20 hover:bg-[#10B981]/30 border border-[#10B981]/50 text-[#10B981] mono text-xs font-semibold cursor-pointer';
+          btnApprove.textContent = 'Approve';
+          btnApprove.addEventListener('click', (e) => {
+            e.preventDefault();
+            sendApprovalDecision(evt.event_id, true, btnGroup);
+          });
+
+          const btnDeny = document.createElement('button');
+          btnDeny.type = 'button';
+          btnDeny.className = 'px-3 py-1 rounded bg-[#EF4444]/20 hover:bg-[#EF4444]/30 border border-[#EF4444]/50 text-[#FCA5A5] mono text-xs font-semibold cursor-pointer';
+          btnDeny.textContent = 'Deny';
+          btnDeny.addEventListener('click', (e) => {
+            e.preventDefault();
+            sendApprovalDecision(evt.event_id, false, btnGroup);
+          });
+
+          btnGroup.appendChild(btnApprove);
+          btnGroup.appendChild(btnDeny);
+          gateRow.appendChild(gateMsg);
+          gateRow.appendChild(btnGroup);
+          body.appendChild(gateRow);
+        } else if (evt.block_reason) {
           const alertBox = document.createElement('div');
           alertBox.className = 'rounded-md border border-[#EF4444]/40 bg-[#EF4444]/10 px-3 py-2 text-xs text-[#FCA5A5] mono';
           alertBox.textContent = evt.block_reason;
@@ -452,7 +540,64 @@
         return true;
       }
 
+      function renderApprovalBanner() {
+        const pending = [];
+        for (let i = state.order.length - 1; i >= 0; i--) {
+          const evt = state.eventsById.get(state.order[i]);
+          if (evt && evt.status === 'AWAITING_APPROVAL') pending.push(evt);
+        }
+        if (pending.length === 0) {
+          elApprovalBanner.classList.add('hidden');
+          elApprovalBanner.replaceChildren();
+          return;
+        }
+        elApprovalBanner.classList.remove('hidden');
+        const frag = document.createDocumentFragment();
+        const heading = document.createElement('div');
+        heading.className = 'mono text-xs font-semibold uppercase tracking-wider text-[#FCD34D]';
+        heading.textContent = `Action Required — ${pending.length} Tool Call(s) Awaiting Human Approval`;
+        frag.appendChild(heading);
+
+        pending.forEach((evt) => {
+          const card = document.createElement('div');
+          card.className = 'flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg bg-panel border border-[#F59E0B]/40 px-3.5 py-2.5';
+          const info = document.createElement('div');
+          info.className = 'min-w-0 space-y-0.5';
+          const title = document.createElement('div');
+          title.className = 'mono text-xs font-semibold text-[#ECEFF4]';
+          title.textContent = `${evt.tool_name || evt.method} (${evt.event_id}) · Rule: ${evt.policy_rule || 'policy'}`;
+          const sub = document.createElement('div');
+          sub.className = 'mono text-[11px] text-[#9AA3B2] truncate';
+          const argsPreview = evt.request_payload && evt.request_payload.params ? JSON.stringify(evt.request_payload.params.arguments || {}) : '';
+          sub.textContent = `${evt.block_reason || 'Approval required'}  ${argsPreview}`;
+          info.appendChild(title);
+          info.appendChild(sub);
+
+          const btns = document.createElement('div');
+          btns.className = 'flex items-center gap-2 shrink-0';
+          const bOk = document.createElement('button');
+          bOk.type = 'button';
+          bOk.className = 'px-3 py-1.5 rounded bg-[#10B981]/20 hover:bg-[#10B981]/30 border border-[#10B981]/50 text-[#10B981] mono text-xs font-semibold cursor-pointer';
+          bOk.textContent = 'Approve';
+          bOk.addEventListener('click', () => sendApprovalDecision(evt.event_id, true, btns));
+
+          const bNo = document.createElement('button');
+          bNo.type = 'button';
+          bNo.className = 'px-3 py-1.5 rounded bg-[#EF4444]/20 hover:bg-[#EF4444]/30 border border-[#EF4444]/50 text-[#FCA5A5] mono text-xs font-semibold cursor-pointer';
+          bNo.textContent = 'Deny';
+          bNo.addEventListener('click', () => sendApprovalDecision(evt.event_id, false, btns));
+
+          btns.appendChild(bOk);
+          btns.appendChild(bNo);
+          card.appendChild(info);
+          card.appendChild(btns);
+          frag.appendChild(card);
+        });
+        elApprovalBanner.replaceChildren(frag);
+      }
+
       function renderTimeline() {
+        renderApprovalBanner();
         const openIds = new Set();
         elTimelineList.querySelectorAll('details[open]').forEach((d) => {
           if (d.dataset.eventId) openIds.add(d.dataset.eventId);
@@ -465,7 +610,7 @@
           const evt = state.eventsById.get(state.order[i]);
           if (!evt || !matchesFilters(evt)) continue;
           const row = buildEventRow(evt);
-          if (openIds.has(evt.event_id)) row.open = true;
+          if (openIds.has(evt.event_id) || evt.status === 'AWAITING_APPROVAL') row.open = true;
           fragment.appendChild(row);
           visibleCount++;
         }
@@ -520,11 +665,12 @@
             if (data.type === 'snapshot') {
               state.sessionId = data.session_id || '';
               if (Array.isArray(data.target_command)) {
-                elTargetCmd.textContent = `$ ${data.target_command.join(' ')}`;
+                elTargetCmd.textContent = `$ ${sanitizeHomePath(data.target_command.join(' '))}`;
               }
               if (data.policy) {
                 state.dlpEnabled = data.policy.dlp_enabled !== false;
-                elPolicyMeta.textContent = `Circuit Breaker Policy: max ${data.policy.max_identical_calls} identical consecutive calls / ${data.policy.window_seconds}s (${data.policy.error_mode})`;
+                const rulesPart = data.policy.policy_loaded ? ` · YAML Rules: ${data.policy.policy_rules_count}` : '';
+                elPolicyMeta.textContent = `Circuit Breaker Policy: max ${data.policy.max_identical_calls} identical consecutive calls / ${data.policy.window_seconds}s (${data.policy.error_mode})${rulesPart}`;
               }
               state.eventsById.clear();
               state.order = [];

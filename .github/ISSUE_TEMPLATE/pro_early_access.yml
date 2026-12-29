@@ -1,0 +1,45 @@
+name: "FuseWall Pro & Team — Early Access"
+description: "Request early access or a pilot license for FuseWall Pro ($19/mo) or FuseWall Team ($99/mo)."
+title: "[Early Access] FuseWall Pro / Team"
+labels: ["early-access", "pro"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for your interest in **FuseWall Pro & Team**!
+        Fill out the quick details below to reserve founder early-access pricing or schedule a pilot.
+  - type: dropdown
+    id: tier
+    attributes:
+      label: "Which plan are you interested in?"
+      options:
+        - "FuseWall Pro — $19/mo per developer (Policy Packs, Signed PDF/HMAC Audits, Priority Support)"
+        - "FuseWall Team — $99/mo up to 10 seats (Centralized Policies, Cloud Run HTTP Gateway, SIEM/S3 Export)"
+        - "Enterprise / Custom Deployment"
+    validations:
+      required: true
+  - type: dropdown
+    id: primary_need
+    attributes:
+      label: "Primary security requirement"
+      options:
+        - "Preventing .env / API key leaks from local MCP servers (DLP)"
+        - "Blocking destructive tool calls & Human-in-the-Loop approvals (fusewall.yaml)"
+        - "Cryptographically signed SOC 2 / ISO 27001 / EU AI Act audit logs"
+        - "Remote MCP / Streamable HTTP & Cloud Run sidecar protection"
+    validations:
+      required: true
+  - type: input
+    id: team_size
+    attributes:
+      label: "Team / engineering org size"
+      placeholder: "e.g., Solo dev, 5–20 engineers, 50+ engineers"
+    validations:
+      required: false
+  - type: textarea
+    id: notes
+    attributes:
+      label: "MCP clients & servers you use (optional)"
+      placeholder: "e.g., Antigravity, Cursor, Claude Desktop + Postgres / GitHub / internal MCP servers"
+    validations:
+      required: false

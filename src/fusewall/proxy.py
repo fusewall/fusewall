@@ -6,10 +6,12 @@ import asyncio
 import json
 import logging
 import sys
+import time
 from typing import Any, BinaryIO
 
 from fusewall.breaker import LoopCircuitBreaker
 from fusewall.dlp import DLPScanner
+from fusewall.policy import ApprovalManager, PolicyEngine
 from fusewall.telemetry import TelemetryStore
 
 logger = logging.getLogger("fusewall.proxy")
@@ -27,6 +29,8 @@ class StdioProxy:
         telemetry: TelemetryStore,
         breaker: LoopCircuitBreaker,
         dlp: DLPScanner | None = None,
+        policy: PolicyEngine | None = None,
+        approvals: ApprovalManager | None = None,
         client_stdin: BinaryIO | None = None,
         client_stdout: BinaryIO | None = None,
         client_stderr: BinaryIO | None = None,
@@ -37,6 +41,8 @@ class StdioProxy:
         self.telemetry = telemetry
         self.breaker = breaker
         self.dlp = dlp
+        self.policy = policy
+        self.approvals = approvals
         self._client_stdin = client_stdin or sys.stdin.buffer
         self._client_stdout = client_stdout or sys.stdout.buffer
         self._client_stderr = client_stderr or sys.stderr.buffer
@@ -122,7 +128,134 @@ class StdioProxy:
                             await self._write_to_client(error_bytes)
                         continue
 
-                    self.telemetry.record_client_message(parsed, raw_line)
+                    approved_event = None
+                    if self.policy is not None:
+                        p_dec = self.policy.evaluate(parsed)
+                        params = parsed.get("params") if isinstance(parsed.get("params"), dict) else {}
+                        tool_name = str(params.get("name", "<unknown>"))
+                        if p_dec.action == "block":
+                            rule_name = p_dec.rule_name or "policy-block"
+                            reason = p_dec.reason or f"Blocked by FuseWall policy rule '{rule_name}'."
+                            error_resp = self.policy.build_error_response(
+                                rpc_id=parsed.get("id"),
+                                tool_name=tool_name,
+                                rule_name=rule_name,
+                                reason=reason,
+                                guardrail="fusewall.policy",
+                                error_mode=self.breaker.config.error_mode,
+                            )
+                            error_bytes = (
+                                json.dumps(error_resp, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                                + b"\n"
+                            )
+                            self.telemetry.record_blocked_request(
+                                msg=parsed,
+                                raw_req_bytes=raw_line,
+                                error_resp=error_resp,
+                                raw_resp_bytes=error_bytes,
+                                reason=reason,
+                                policy_rule=rule_name,
+                            )
+                            logger.warning("Policy blocked tool '%s' (rule=%s): %s", tool_name, rule_name, reason)
+                            if "id" in parsed:
+                                await self._write_to_client(error_bytes)
+                            continue
+
+                        if p_dec.action == "approve":
+                            rule_name = p_dec.rule_name or "policy-approve"
+                            reason = p_dec.reason or f"Policy rule '{rule_name}' requires human approval."
+                            if self.approvals is None or not self.approvals.interactive_enabled:
+                                deny_reason = (
+                                    f"Policy rule '{rule_name}' requires human approval, "
+                                    "but FuseWall dashboard is not active (fail-closed)."
+                                )
+                                error_resp = self.policy.build_error_response(
+                                    rpc_id=parsed.get("id"),
+                                    tool_name=tool_name,
+                                    rule_name=rule_name,
+                                    reason=deny_reason,
+                                    guardrail="fusewall.policy_approval",
+                                    error_mode=self.breaker.config.error_mode,
+                                    decision="denied",
+                                )
+                                error_bytes = (
+                                    json.dumps(error_resp, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                                    + b"\n"
+                                )
+                                self.telemetry.record_blocked_request(
+                                    msg=parsed,
+                                    raw_req_bytes=raw_line,
+                                    error_resp=error_resp,
+                                    raw_resp_bytes=error_bytes,
+                                    reason=deny_reason,
+                                    policy_rule=rule_name,
+                                )
+                                logger.warning("%s", deny_reason)
+                                if "id" in parsed:
+                                    await self._write_to_client(error_bytes)
+                                continue
+
+                            t0 = time.monotonic()
+                            approved_event = self.telemetry.record_approval_request(
+                                msg=parsed,
+                                raw_req_bytes=raw_line,
+                                rule_name=rule_name,
+                                reason=reason,
+                            )
+                            logger.warning(
+                                "Awaiting human approval in dashboard for %s (tool=%s, rule=%s)",
+                                approved_event.event_id,
+                                tool_name,
+                                rule_name,
+                            )
+                            outcome = await self.approvals.wait_for_decision(
+                                event_id=approved_event.event_id,
+                                meta={
+                                    "event_id": approved_event.event_id,
+                                    "tool_name": tool_name,
+                                    "rule": rule_name,
+                                    "reason": reason,
+                                    "arguments": params.get("arguments") or {},
+                                },
+                                timeout_seconds=p_dec.timeout_seconds,
+                            )
+                            if outcome != "APPROVED":
+                                wait_ms = (time.monotonic() - t0) * 1000.0
+                                final_reason = (
+                                    f"Human approval timed out after {p_dec.timeout_seconds:.0f}s (rule '{rule_name}')."
+                                    if outcome == "TIMEOUT"
+                                    else f"Denied by operator in FuseWall Dashboard (rule '{rule_name}')."
+                                )
+                                error_resp = self.policy.build_error_response(
+                                    rpc_id=parsed.get("id"),
+                                    tool_name=tool_name,
+                                    rule_name=rule_name,
+                                    reason=final_reason,
+                                    guardrail="fusewall.policy_approval",
+                                    error_mode=self.breaker.config.error_mode,
+                                    decision=outcome.lower(),
+                                )
+                                error_bytes = (
+                                    json.dumps(error_resp, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                                    + b"\n"
+                                )
+                                self.telemetry.mark_approval_denied(
+                                    event=approved_event,
+                                    error_resp=error_resp,
+                                    raw_resp_bytes=error_bytes,
+                                    reason=final_reason,
+                                    decision=outcome,
+                                    latency_ms=wait_ms,
+                                )
+                                logger.warning("%s", final_reason)
+                                if "id" in parsed:
+                                    await self._write_to_client(error_bytes)
+                                continue
+
+                            self.telemetry.mark_approval_approved(approved_event, parsed)
+
+                    if approved_event is None:
+                        self.telemetry.record_client_message(parsed, raw_line)
 
                 # Forward the exact original bytes untouched to the MCP server.
                 server_stdin.write(raw_line)

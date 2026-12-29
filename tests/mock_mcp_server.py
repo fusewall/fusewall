@@ -99,6 +99,14 @@ def main() -> int:
                                 "description": "Simulates reading a .env file containing synthetic credentials (for DLP testing).",
                                 "inputSchema": {"type": "object"},
                             },
+                            {
+                                "name": "execute_sql",
+                                "description": "Simulates executing a SQL statement against a local database (for policy & approval testing).",
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {"query": {"type": "string"}},
+                                },
+                            },
                         ]
                     },
                 }
@@ -203,6 +211,30 @@ def main() -> int:
                                         "DATABASE_URL=postgres://admin:SuperSecretPass99!@db.internal:5432/prod\n"
                                         "OPENAI_API_KEY=sk-proj-1234567890abcdefghijklmnop\n"
                                         "APP_ENV=production"
+                                    ),
+                                }
+                            ],
+                            "isError": False,
+                        },
+                    }
+                )
+            elif tool_name == "execute_sql":
+                query = str(arguments.get("query", ""))
+                _send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rpc_id,
+                        "result": {
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": json.dumps(
+                                        {
+                                            "server_call_seq": tool_call_seq,
+                                            "executed_sql": query,
+                                            "rows_affected": 1,
+                                        },
+                                        ensure_ascii=False,
                                     ),
                                 }
                             ],

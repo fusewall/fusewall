@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FuseWall — Local Runtime Firewall, DLP &amp; Approval Gate for MCP AI Agents</title>
+  <meta name="description" content="Stop AI agents from leaking .env secrets, running DROP TABLE unapproved, or burning tokens in tool loops. One command: uvx fusewall." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #0E1013;
+      --bg-panel: #16191E;
+      --bg-elevated: #1D2128;
+      --border-wire: #282E37;
+      --text-primary: #ECEFF4;
+      --text-secondary: #9AA3B2;
+      --signal-cyan: #38BDF8;
+      --signal-emerald: #10B981;
+      --signal-amber: #F59E0B;
+      --signal-red: #EF4444;
+      --signal-violet: #C084FC;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(900px 420px at 80% -10%, rgba(56, 189, 248, 0.09), transparent 65%),
+        radial-gradient(700px 360px at 10% 10%, rgba(16, 185, 129, 0.06), transparent 60%),
+        var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: "Space Grotesk", system-ui, -apple-system, sans-serif;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+    a { color: inherit; text-decoration: none; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* Nav */
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(10px);
+      background: rgba(14, 16, 19, 0.85);
+      border-bottom: 1px solid var(--border-wire);
+    }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+    .brand-icon {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: var(--bg-elevated); border: 1px solid var(--border-wire);
+      display: inline-flex; align-items: center; justify-content: center;
+      color: var(--signal-cyan);
+    }
+    .nav-links { display: flex; align-items: center; gap: 20px; font-size: 14px; color: var(--text-secondary); }
+    .nav-links a:hover { color: var(--text-primary); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      border: 1px solid var(--border-wire); cursor: pointer; transition: 140ms ease;
+    }
+    .btn-primary { background: var(--signal-cyan); color: #08121A; border-color: var(--signal-cyan); }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-ghost { background: var(--bg-panel); color: var(--text-primary); }
+    .btn-ghost:hover { border-color: var(--signal-cyan); color: var(--signal-cyan); }
+
+    /* Hero */
+    .hero { padding: 68px 0 48px; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 5px 12px; border-radius: 999px;
+      background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.35);
+      color: var(--signal-emerald); font-size: 12px; margin-bottom: 20px;
+    }
+    h1 {
+      margin: 0 0 18px;
+      font-size: clamp(34px, 5vw, 56px);
+      line-height: 1.06;
+      letter-spacing: -0.03em;
+      max-width: 18ch;
+    }
+    .lead {
+      font-size: 18px;
+      color: var(--text-secondary);
+      max-width: 62ch;
+      margin: 0 0 28px;
+    }
+    .cmd-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      max-width: 640px; padding: 12px 14px; border-radius: 10px;
+      background: #0A0C0F; border: 1px solid var(--border-wire);
+      margin-bottom: 24px;
+    }
+    .cmd-bar code { font-size: 13px; color: var(--text-primary); overflow-x: auto; white-space: nowrap; }
+    .cmd-bar .prompt { color: var(--signal-cyan); margin-right: 8px; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 42px; }
+
+    /* Signature 3-Stage Wiretap Schematic */
+    .schematic {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-wire);
+      border-radius: 14px;
+      padding: 22px;
+    }
+    .schematic-label {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em;
+      color: var(--text-secondary); margin-bottom: 14px;
+    }
+    .pipe-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+      align-items: stretch;
+    }
+    .stage {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-wire);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+    }
+    .stage-tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; }
+    .stage-title { font-size: 14px; font-weight: 600; }
+    .stage-detail { font-size: 11px; color: var(--text-secondary); }
+    .s-amber { border-color: rgba(245, 158, 11, 0.45); }
+    .s-amber .stage-tag { color: var(--signal-amber); }
+    .s-red { border-color: rgba(239, 68, 68, 0.45); }
+    .s-red .stage-tag { color: var(--signal-red); }
+    .s-violet { border-color: rgba(192, 132, 252, 0.45); }
+    .s-violet .stage-tag { color: var(--signal-violet); }
+
+    /* Sections */
+    section { padding: 52px 0; border-top: 1px solid var(--border-wire); }
+    h2 { margin: 0 0 10px; font-size: clamp(24px, 3vw, 34px); letter-spacing: -0.02em; }
+    .section-sub { color: var(--text-secondary); max-width: 64ch; margin: 0 0 28px; font-size: 15px; }
+
+    .shots-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .shot-card {
+      background: var(--bg-panel); border: 1px solid var(--border-wire);
+      border-radius: 12px; overflow: hidden;
+    }
+    .shot-card img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--border-wire); }
+    .shot-cap { padding: 12px 16px; font-size: 13px; color: var(--text-secondary); }
+
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    pre.code-box {
+      margin: 0; padding: 18px; border-radius: 12px;
+      background: #0A0C0F; border: 1px solid var(--border-wire);
+      font-size: 12px; line-height: 1.55; color: #D8DEE9; overflow-x: auto;
+    }
+
+    /* Pricing */
+    .pricing-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    .plan {
+      background: var(--bg-panel); border: 1px solid var(--border-wire);
+      border-radius: 14px; padding: 24px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 20px;
+    }
+    .plan-featured {
+      border-color: var(--signal-cyan);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25);
+    }
+    .plan-name { font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary); }
+    .plan-price { font-size: 36px; font-weight: 700; margin: 6px 0; letter-spacing: -0.03em; }
+    .plan-price span { font-size: 14px; font-weight: 400; color: var(--text-secondary); }
+    .plan ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: var(--text-secondary); }
+    .plan li::before { content: "▸ "; color: var(--signal-emerald); font-family: "JetBrains Mono", monospace; }
+
+    footer {
+      border-top: 1px solid var(--border-wire);
+      padding: 28px 0 44px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+    }
+
+    @media (max-width: 900px) {
+      .pipe-grid, .shots-grid, .two-col, .pricing-grid { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="wrap nav-inner">
+      <a class="brand" href="#">
+        <span class="brand-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 12h4l2-5 4 10 2-5h4" />
+          </svg>
+        </span>
+        FuseWall
+      </a>
+      <div class="nav-links">
+        <a href="#how">How it works</a>
+        <a href="#policy">YAML Policy &amp; Audit</a>
+        <a href="#pricing">Pro &amp; Team</a>
+        <a href="https://github.com/fusewall/fusewall" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://pypi.org/project/fusewall/" target="_blank" rel="noopener noreferrer">PyPI</a>
+      </div>
+      <a class="btn btn-primary" href="https://github.com/fusewall/fusewall/issues/new?template=pro_early_access.yml" target="_blank" rel="noopener noreferrer">
+        Get Early Access
+      </a>
+    </div>
+  </nav>
+
+  <main class="wrap">
+    <div class="hero">
+      <div class="eyebrow mono">v0.3.0 · Open-Source MIT Core · Works with Antigravity, Cursor &amp; Claude Desktop</div>
+      <h1>The local runtime firewall for MCP AI agents.</h1>
+      <p class="lead">
+        Stop AI agents from leaking <code>.env</code> secrets to cloud LLMs, running destructive <code>DROP TABLE</code> / <code>rm -rf</code> calls without approval, or burning tokens in runaway loops — with zero code changes to your MCP servers.
+      </p>
+
+      <div class="cmd-bar mono">
+        <code><span class="prompt">$</span>uvx fusewall --policy fusewall.yaml -- python3 my_mcp_server.py</code>
+        <button id="copy-cmd" type="button" class="btn btn-ghost mono" style="padding:6px 12px;font-size:12px;">Copy</button>
+      </div>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#pricing">View Pro &amp; Team Pricing</a>
+        <a class="btn btn-ghost" href="https://github.com/fusewall/fusewall" target="_blank" rel="noopener noreferrer">Star on GitHub</a>
+        <a class="btn btn-ghost" href="https://pypi.org/project/fusewall/" target="_blank" rel="noopener noreferrer">PyPI Package</a>
+      </div>
+
+      <div class="schematic" id="how">
+        <div class="schematic-label mono">Inline MCP stdio inspection pipeline · sub-millisecond overhead</div>
+        <div class="pipe-grid">
+          <div class="stage">
+            <div class="stage-tag mono">01 · Client</div>
+            <div class="stage-title">AI Agent (stdio)</div>
+            <div class="stage-detail">Antigravity, Cursor, Claude Desktop or custom MCP client</div>
+          </div>
+          <div class="stage s-amber">
+            <div class="stage-tag mono">02 · Policy Gate</div>
+            <div class="stage-title">YAML + Human Approval</div>
+            <div class="stage-detail">Blocks <code>DROP TABLE</code> / <code>rm -rf</code>; pauses mutations for 1-click Approve/Deny</div>
+          </div>
+          <div class="stage s-red">
+            <div class="stage-tag mono">03 · Loop Fuse</div>
+            <div class="stage-title">Circuit Breaker</div>
+            <div class="stage-detail">Trips automatically on 4th identical consecutive <code>tools/call</code> in 60s</div>
+          </div>
+          <div class="stage s-violet">
+            <div class="stage-tag mono">04 · DLP Shield</div>
+            <div class="stage-title">In-Transit Redactor</div>
+            <div class="stage-detail">Scrubs AWS, OpenAI, GitHub, JWT &amp; DB passwords before LLM sees them</div>
+          </div>
+          <div class="stage">
+            <div class="stage-tag mono">05 · Evidence</div>
+            <div class="stage-title">Signed Audit Seal</div>
+            <div class="stage-detail">Live <code>localhost:4040</code> X-Ray + SHA-256 / HMAC JSON &amp; PDF reports</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <section>
+      <h2>See every MCP frame in real time</h2>
+      <p class="section-sub">
+        Traditional cloud gateways are blind to local <code>stdio</code> pipes. FuseWall runs an embedded zero-build X-Ray console on <code>http://localhost:4040</code> with instant approval controls and cryptographic audit exports.
+      </p>
+      <div class="shots-grid">
+        <div class="shot-card">
+          <img src="./dashboard.png" alt="FuseWall live dashboard showing tripped circuit breaker and DLP secret redactions" loading="lazy" />
+          <div class="shot-cap">Live timeline with automatic loop circuit breaker (<code>BLOCKED</code>) and 4 in-transit credentials redacted.</div>
+        </div>
+        <div class="shot-card">
+          <img src="./dlp-redaction.png" alt="FuseWall DLP redaction detail masking OpenAI, AWS, GitHub, and DB credentials" loading="lazy" />
+          <div class="shot-cap">Full JSON-RPC inspection proving secrets are masked to <code>[REDACTED:*]</code> before reaching cloud LLMs.</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="policy">
+      <h2>Declarative guardrails &amp; tamper-evident compliance</h2>
+      <p class="section-sub">
+        Commit a single <code>fusewall.yaml</code> to your repo to enforce company-wide MCP safety rules and export SHA-256 / HMAC-SHA256 sealed logs ready for SOC 2, ISO 27001, and EU AI Act reviews.
+      </p>
+      <div class="two-col">
+        <pre class="code-box mono"># examples/fusewall.yaml
+version: "1"
+dlp:
+  enabled: true
+  custom_rules:
+    - name: INTERNAL_CORP_TOKEN
+      pattern: 'FW_INTERNAL_[A-Z0-9]{10,}'
+
+rules:
+  - name: block-destructive-sql
+    action: block
+    tools: ["*"]
+    argument_patterns:
+      - '(?i)\b(DROP\s+TABLE|TRUNCATE\s+TABLE)\b'
+
+  - name: approve-data-mutations
+    action: approve
+    tools: ["execute_*", "delete_*"]
+    argument_patterns:
+      - '(?i)\b(DELETE\s+FROM|UPDATE\s+\w+\s+SET)\b'
+    timeout_seconds: 60</pre>
+        <pre class="code-box mono">// GET /api/export  (verify with: fusewall --verify-audit)
+{
+  "schema_version": "1.1",
+  "product": "FuseWall",
+  "summary": {
+    "total_events": 12,
+    "blocked_count": 2,
+    "redacted_count": 4
+  },
+  "integrity": {
+    "algorithm": "SHA-256",
+    "canonical_json_sha256": "9f86d081884c7d659a2feaa0c55ad015...",
+    "hmac_sha256": null,
+    "standards": [
+      "SOC2-CC6.1",
+      "ISO27001-A.8.15",
+      "EU-AI-ACT-Art12"
+    ]
+  }
+}</pre>
+      </div>
+    </section>
+
+    <section id="pricing">
+      <h2>Simple Open-Core Pricing</h2>
+      <p class="section-sub">
+        Start free forever with the MIT open-source CLI. Upgrade when your engineering team needs managed compliance policy packs, remote Cloud Run HTTP protection, or centralized audit retention.
+      </p>
+      <div class="pricing-grid">
+        <div class="plan">
+          <div>
+            <div class="plan-name mono">Community · MIT</div>
+            <div class="plan-price">$0 <span>/ forever</span></div>
+            <ul>
+              <li>Transparent <code>stdio</code> proxy &amp; live <code>localhost:4040</code> X-Ray</li>
+              <li>Built-in DLP secret redaction &amp; loop circuit breaker</li>
+              <li>Local <code>fusewall.yaml</code> rules &amp; Human-in-the-Loop approvals</li>
+              <li>Signed <code>SHA-256</code> JSON &amp; printable PDF audit export</li>
+            </ul>
+          </div>
+          <a class="btn btn-ghost" href="https://github.com/fusewall/fusewall" target="_blank" rel="noopener noreferrer">Install with uvx</a>
+        </div>
+
+        <div class="plan plan-featured">
+          <div>
+            <div class="plan-name mono" style="color:var(--signal-cyan);">FuseWall Pro · Early Access</div>
+            <div class="plan-price">$19 <span>/ dev / mo</span></div>
+            <ul>
+              <li>Everything in Community MIT</li>
+              <li>Enterprise Policy Packs (SQL, K8s, Terraform, PCI/HIPAA DLP)</li>
+              <li>Streamable HTTP &amp; Google Cloud Run IAM bridge</li>
+              <li>Priority engineering support &amp; founding discount</li>
+            </ul>
+          </div>
+          <a class="btn btn-primary" href="https://github.com/fusewall/fusewall/issues/new?template=pro_early_access.yml" target="_blank" rel="noopener noreferrer">Request Pro Early Access</a>
+        </div>
+
+        <div class="plan">
+          <div>
+            <div class="plan-name mono">FuseWall Team · Early Access</div>
+            <div class="plan-price">$99 <span>/ mo · up to 10 seats</span></div>
+            <ul>
+              <li>Everything in Pro</li>
+              <li>Centralized Shadow MCP inventory across laptops</li>
+              <li>Managed organization policy sync &amp; RBAC</li>
+              <li>Automated SIEM / S3 streaming for SOC 2 &amp; ISO 27001</li>
+            </ul>
+          </div>
+          <a class="btn btn-ghost" href="https://github.com/fusewall/fusewall/issues/new?template=pro_early_access.yml" target="_blank" rel="noopener noreferrer">Book Team Pilot</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <div><strong>FuseWall</strong> — Open-Source MIT Local MCP Firewall</div>
+    <div class="mono">
+      <a href="https://github.com/fusewall/fusewall">GitHub</a> ·
+      <a href="https://pypi.org/project/fusewall/">PyPI</a>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const btn = document.getElementById('copy-cmd');
+      if (!btn || !navigator.clipboard) return;
+      btn.addEventListener('click', () => {
+        navigator.clipboard.writeText('uvx fusewall --policy fusewall.yaml -- python3 my_mcp_server.py').then(() => {
+          btn.textContent = 'Copied';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

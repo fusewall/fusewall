@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "protected-mcp-server": {
+      "command": "uvx",
+      "args": [
+        "fusewall",
+        "--port",
+        "4040",
+        "--policy",
+        "/path/to/fusewall.yaml",
+        "--",
+        "python3",
+        "/path/to/your_mcp_server.py"
+      ]
+    }
+  }
+}

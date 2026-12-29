@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Sequence
 
 
 @dataclass(frozen=True, slots=True)
-class _SecretRule:
+class SecretRule:
     name: str
     pattern: re.Pattern[str]
     group_replacement: bool = False
 
 
-_DEFAULT_RULES: tuple[_SecretRule, ...] = (
+_SecretRule = SecretRule
+
+
+_DEFAULT_RULES: tuple[SecretRule, ...] = (
     _SecretRule(
         name="PRIVATE_KEY",
         pattern=re.compile(
@@ -64,8 +67,19 @@ _DEFAULT_RULES: tuple[_SecretRule, ...] = (
 class DLPScanner:
     """Scans parsed JSON-RPC payloads recursively and redacts detected credentials in transit."""
 
-    def __init__(self, rules: tuple[_SecretRule, ...] = _DEFAULT_RULES) -> None:
+    def __init__(self, rules: tuple[SecretRule, ...] = _DEFAULT_RULES) -> None:
         self._rules = rules
+
+    @classmethod
+    def with_custom_rules(cls, custom_rules: Sequence[tuple[str, str]]) -> "DLPScanner":
+        """Build a DLPScanner combining custom regex rules with built-in secret detectors."""
+        compiled: list[SecretRule] = []
+        for name, pattern_str in custom_rules:
+            rule_name = str(name).strip().upper().replace(" ", "_")
+            if not rule_name or not pattern_str:
+                continue
+            compiled.append(SecretRule(name=rule_name, pattern=re.compile(pattern_str)))
+        return cls(rules=tuple(compiled) + _DEFAULT_RULES)
 
     def redact_text(self, text: str) -> tuple[str, list[str]]:
         """Scan a single string and return `(sanitized_text, findings)`."""
