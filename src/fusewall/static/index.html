@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FuseWall — MCP Firewall, DLP & Circuit Breaker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            canvas: '#111315',
+            panel: '#181B1F',
+            elevated: '#20242A',
+            wire: '#2C313A',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg-canvas: #111315;
+      --bg-panel: #181B1F;
+      --bg-elevated: #20242A;
+      --border-wire: #2C313A;
+      --text-primary: #ECEFF4;
+      --text-secondary: #9AA3B2;
+      --signal-ok: #10B981;
+      --signal-error: #F59E0B;
+      --signal-blocked: #EF4444;
+      --signal-wire: #38BDF8;
+    }
+    body {
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: "Space Grotesk", system-ui, -apple-system, sans-serif;
+      margin: 0;
+    }
+    .mono {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    details > summary {
+      list-style: none;
+    }
+    details > summary::-webkit-details-marker {
+      display: none;
+    }
+    details[open] .chevron {
+      transform: rotate(90deg);
+    }
+    .chevron {
+      transition: transform 150ms ease;
+    }
+    .json-pre {
+      background: #0D0F12;
+      border: 1px solid var(--border-wire);
+      border-radius: 0.5rem;
+      padding: 0.75rem;
+      overflow-x: auto;
+      max-height: 24rem;
+      font-size: 0.78rem;
+      line-height: 1.45;
+      white-space: pre;
+      color: #D8DEE9;
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .live-dot {
+      animation: pulseDot 1.8s infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-canvas text-[#ECEFF4] antialiased">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- Top Header & Export Control -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-wire pb-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-elevated border border-wire flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5 text-[#38BDF8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 12h4l2-5 4 10 2-5h4" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2.5">
+            <h1 class="text-xl font-bold tracking-tight">FuseWall</h1>
+            <span class="mono text-[11px] uppercase tracking-wider px-2 py-0.5 rounded bg-elevated border border-wire text-[#9AA3B2]">
+              MCP STDIO FIREWALL
+            </span>
+          </div>
+          <p id="target-cmd" class="mono text-xs text-[#9AA3B2] mt-0.5 truncate max-w-2xl">
+            Waiting for proxy connection...
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 flex-wrap shrink-0">
+        <div id="ws-badge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-panel border border-wire text-xs mono text-[#9AA3B2]">
+          <span id="ws-dot" class="w-2 h-2 rounded-full bg-[#F59E0B]"></span>
+          <span id="ws-label">Connecting WS...</span>
+        </div>
+
+        <button
+          id="btn-export"
+          type="button"
+          class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/40 text-[#38BDF8] text-xs font-semibold tracking-wide transition cursor-pointer"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16" />
+          </svg>
+          Export Audit JSON
+        </button>
+      </div>
+    </header>
+
+    <!-- Signature Element: Live Pipe & Latch Schematic -->
+    <section class="rounded-xl bg-panel border border-wire p-4">
+      <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div class="flex items-center gap-2 sm:gap-2.5 flex-wrap md:flex-nowrap mono text-xs">
+          <span class="px-2.5 py-1.5 rounded bg-elevated border border-wire text-[#ECEFF4] whitespace-nowrap">MCP CLIENT (stdin)</span>
+          <span class="text-[#38BDF8] whitespace-nowrap">──▶</span>
+          <span id="latch-pill" class="px-3 py-1.5 rounded font-semibold border bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981] whitespace-nowrap">
+            FUSE: ARMED (0 BLOCKED)
+          </span>
+          <span id="dlp-pill" class="px-2.5 py-1.5 rounded font-semibold border bg-[#A855F7]/10 border-[#A855F7]/35 text-[#C084FC] whitespace-nowrap">
+            DLP: ACTIVE (0 REDACTED)
+          </span>
+          <span class="text-[#38BDF8] whitespace-nowrap">──▶</span>
+          <span class="px-2.5 py-1.5 rounded bg-elevated border border-wire text-[#ECEFF4] whitespace-nowrap">MCP SERVER (stdout)</span>
+        </div>
+        <div id="policy-meta" class="mono text-xs text-[#9AA3B2] xl:text-right">
+          Circuit Breaker Policy: max 3 identical consecutive calls / 60s
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI Strip -->
+    <section class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+      <div class="rounded-lg bg-panel border border-wire p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-[#9AA3B2]">Total Events</div>
+        <div id="stat-total" class="mono text-2xl font-semibold mt-1">0</div>
+      </div>
+      <div class="rounded-lg bg-panel border border-wire p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-[#9AA3B2]">OK Status</div>
+        <div id="stat-ok" class="mono text-2xl font-semibold text-[#10B981] mt-1">0</div>
+      </div>
+      <div class="rounded-lg bg-panel border border-wire p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-[#9AA3B2]">Errors</div>
+        <div id="stat-error" class="mono text-2xl font-semibold text-[#F59E0B] mt-1">0</div>
+      </div>
+      <div class="rounded-lg bg-panel border border-wire p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-[#9AA3B2]">Blocked</div>
+        <div id="stat-blocked" class="mono text-2xl font-semibold text-[#EF4444] mt-1">0</div>
+      </div>
+      <div class="rounded-lg bg-panel border border-wire p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-[#9AA3B2]">Secrets Redacted</div>
+        <div id="stat-redacted" class="mono text-2xl font-semibold text-[#C084FC] mt-1">0</div>
+      </div>
+      <div class="rounded-lg bg-panel border border-wire p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-[#9AA3B2]">Avg Latency</div>
+        <div id="stat-latency" class="mono text-2xl font-semibold text-[#38BDF8] mt-1">0 ms</div>
+      </div>
+      <div class="rounded-lg bg-panel border border-wire p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-[#9AA3B2]">Approx. Tokens</div>
+        <div id="stat-tokens" class="mono text-2xl font-semibold mt-1">0</div>
+      </div>
+    </section>
+
+    <!-- Filter Controls -->
+    <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-center gap-2 flex-wrap" id="filter-buttons">
+        <button data-filter="ALL" class="filter-btn px-3 py-1.5 rounded-md text-xs font-semibold border border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#38BDF8] cursor-pointer">All</button>
+        <button data-filter="OK" class="filter-btn px-3 py-1.5 rounded-md text-xs font-semibold border border-wire bg-panel text-[#9AA3B2] hover:text-white cursor-pointer">OK</button>
+        <button data-filter="ERROR" class="filter-btn px-3 py-1.5 rounded-md text-xs font-semibold border border-wire bg-panel text-[#9AA3B2] hover:text-white cursor-pointer">Error</button>
+        <button data-filter="BLOCKED" class="filter-btn px-3 py-1.5 rounded-md text-xs font-semibold border border-wire bg-panel text-[#9AA3B2] hover:text-white cursor-pointer">Blocked</button>
+        <button data-filter="REDACTED" class="filter-btn px-3 py-1.5 rounded-md text-xs font-semibold border border-wire bg-panel text-[#9AA3B2] hover:text-white cursor-pointer">Redacted</button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <input
+          id="search-input"
+          type="search"
+          placeholder="Filter by tool or method..."
+          class="w-full sm:w-64 px-3 py-1.5 rounded-md bg-panel border border-wire text-xs mono text-[#ECEFF4] placeholder-[#636D7E] focus:outline-none focus:border-[#38BDF8]"
+        />
+      </div>
+    </section>
+
+    <!-- Live Timeline -->
+    <main class="rounded-xl bg-panel border border-wire overflow-hidden">
+      <div class="grid grid-cols-12 gap-2 px-4 py-2.5 bg-elevated border-b border-wire text-[11px] uppercase tracking-wider text-[#9AA3B2] mono">
+        <div class="col-span-2">Time (UTC)</div>
+        <div class="col-span-4">Tool / Method</div>
+        <div class="col-span-2">Status</div>
+        <div class="col-span-2 text-right">Latency</div>
+        <div class="col-span-2 text-right">Est. Tokens</div>
+      </div>
+
+      <div id="timeline-empty" class="px-6 py-12 text-center text-sm text-[#9AA3B2]">
+        No JSON-RPC traffic yet. Send an MCP request over <span class="mono text-[#ECEFF4]">stdio</span> to inspect live traces.
+      </div>
+
+      <div id="timeline-list" class="divide-y divide-wire"></div>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const state = {
+        eventsById: new Map(),
+        order: [],
+        filterStatus: 'ALL',
+        searchQuery: '',
+        sessionId: '',
+        dlpEnabled: true,
+      };
+
+      const elTargetCmd = document.getElementById('target-cmd');
+      const elWsDot = document.getElementById('ws-dot');
+      const elWsLabel = document.getElementById('ws-label');
+      const elLatchPill = document.getElementById('latch-pill');
+      const elDlpPill = document.getElementById('dlp-pill');
+      const elPolicyMeta = document.getElementById('policy-meta');
+      const elTimelineList = document.getElementById('timeline-list');
+      const elTimelineEmpty = document.getElementById('timeline-empty');
+      const elSearch = document.getElementById('search-input');
+
+      const statEls = {
+        total: document.getElementById('stat-total'),
+        ok: document.getElementById('stat-ok'),
+        error: document.getElementById('stat-error'),
+        blocked: document.getElementById('stat-blocked'),
+        redacted: document.getElementById('stat-redacted'),
+        latency: document.getElementById('stat-latency'),
+        tokens: document.getElementById('stat-tokens'),
+      };
+
+      function formatTime(isoStr) {
+        if (!isoStr) return '--:--:--';
+        const parts = isoStr.split('T');
+        return parts[1] ? parts[1].replace('Z', '') : isoStr;
+      }
+
+      function statusBadgeConfig(status) {
+        switch (status) {
+          case 'OK':
+            return { label: 'OK', cls: 'bg-[#10B981]/15 text-[#10B981] border-[#10B981]/40' };
+          case 'ERROR':
+            return { label: 'ERROR', cls: 'bg-[#F59E0B]/15 text-[#F59E0B] border-[#F59E0B]/40' };
+          case 'BLOCKED':
+            return { label: 'BLOCKED', cls: 'bg-[#EF4444]/15 text-[#EF4444] border-[#EF4444]/40' };
+          default:
+            return { label: 'PENDING', cls: 'bg-[#38BDF8]/15 text-[#38BDF8] border-[#38BDF8]/40' };
+        }
+      }
+
+      function updateStats(stats) {
+        if (!stats) return;
+        statEls.total.textContent = String(stats.total_events ?? 0);
+        statEls.ok.textContent = String(stats.ok_count ?? 0);
+        statEls.error.textContent = String(stats.error_count ?? 0);
+        statEls.blocked.textContent = String(stats.blocked_count ?? 0);
+        statEls.redacted.textContent = String(stats.redacted_count ?? 0);
+        statEls.latency.textContent = `${stats.avg_latency_ms ?? 0} ms`;
+        statEls.tokens.textContent = String(stats.total_tokens_est ?? 0);
+
+        const blocked = stats.blocked_count ?? 0;
+        if (blocked > 0) {
+          elLatchPill.textContent = `FUSE: TRIPPED (${blocked} BLOCKED)`;
+          elLatchPill.className = 'px-3 py-1.5 rounded font-semibold border bg-[#EF4444]/15 border-[#EF4444]/50 text-[#EF4444] whitespace-nowrap';
+        } else {
+          elLatchPill.textContent = 'FUSE: ARMED (0 BLOCKED)';
+          elLatchPill.className = 'px-3 py-1.5 rounded font-semibold border bg-[#10B981]/15 border-[#10B981]/40 text-[#10B981] whitespace-nowrap';
+        }
+
+        const redacted = stats.redacted_count ?? 0;
+        if (!state.dlpEnabled) {
+          elDlpPill.textContent = 'DLP: OFF';
+          elDlpPill.className = 'px-2.5 py-1.5 rounded font-semibold border bg-elevated border-wire text-[#9AA3B2] whitespace-nowrap';
+        } else if (redacted > 0) {
+          elDlpPill.textContent = `DLP: ACTIVE (${redacted} REDACTED)`;
+          elDlpPill.className = 'px-2.5 py-1.5 rounded font-semibold border bg-[#A855F7]/20 border-[#A855F7]/50 text-[#D8B4FE] whitespace-nowrap';
+        } else {
+          elDlpPill.textContent = 'DLP: ACTIVE (0 REDACTED)';
+          elDlpPill.className = 'px-2.5 py-1.5 rounded font-semibold border bg-[#A855F7]/10 border-[#A855F7]/35 text-[#C084FC] whitespace-nowrap';
+        }
+      }
+
+      function buildJsonBlock(title, payload) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'space-y-1.5';
+
+        const header = document.createElement('div');
+        header.className = 'flex items-center justify-between';
+
+        const heading = document.createElement('span');
+        heading.className = 'text-[11px] uppercase tracking-wider font-semibold text-[#9AA3B2] mono';
+        heading.textContent = title;
+        header.appendChild(heading);
+
+        const formatted = payload == null ? '(no payload)' : JSON.stringify(payload, null, 2);
+
+        if (payload != null && navigator.clipboard) {
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'mono text-[11px] px-2 py-0.5 rounded bg-elevated border border-wire text-[#9AA3B2] hover:text-white cursor-pointer';
+          copyBtn.textContent = 'Copy JSON';
+          copyBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            navigator.clipboard.writeText(formatted).then(() => {
+              copyBtn.textContent = 'Copied';
+              setTimeout(() => { copyBtn.textContent = 'Copy JSON'; }, 1200);
+            });
+          });
+          header.appendChild(copyBtn);
+        }
+
+        const pre = document.createElement('pre');
+        pre.className = 'json-pre mono';
+        pre.textContent = formatted;
+
+        wrapper.appendChild(header);
+        wrapper.appendChild(pre);
+        return wrapper;
+      }
+
+      function buildEventRow(evt) {
+        const details = document.createElement('details');
+        details.className = 'group bg-panel hover:bg-elevated/40 transition';
+        details.dataset.eventId = evt.event_id;
+
+        const summary = document.createElement('summary');
+        summary.className = 'grid grid-cols-12 gap-2 items-center px-4 py-3 cursor-pointer select-none mono text-xs';
+
+        // Column 1: Time + Chevron
+        const colTime = document.createElement('div');
+        colTime.className = 'col-span-2 flex items-center gap-2 text-[#9AA3B2]';
+        const chevron = document.createElement('span');
+        chevron.className = 'chevron inline-block text-[#636D7E]';
+        chevron.textContent = '▸';
+        const timeText = document.createElement('span');
+        timeText.textContent = formatTime(evt.timestamp);
+        colTime.appendChild(chevron);
+        colTime.appendChild(timeText);
+
+        // Column 2: Tool / Method
+        const colTool = document.createElement('div');
+        colTool.className = 'col-span-4 flex items-center gap-2 min-w-0';
+        const primaryLabel = document.createElement('span');
+        primaryLabel.className = 'font-semibold text-[#ECEFF4] truncate';
+        primaryLabel.textContent = evt.tool_name ? evt.tool_name : evt.method;
+        colTool.appendChild(primaryLabel);
+
+        if (evt.tool_name) {
+          const methodTag = document.createElement('span');
+          methodTag.className = 'text-[10px] px-1.5 py-0.5 rounded bg-elevated border border-wire text-[#9AA3B2] shrink-0';
+          methodTag.textContent = evt.method;
+          colTool.appendChild(methodTag);
+        }
+
+        // Column 3: Status Badge (+ optional DLP Redacted pill)
+        const colStatus = document.createElement('div');
+        colStatus.className = 'col-span-2 flex items-center gap-1.5 flex-wrap';
+        const badgeCfg = statusBadgeConfig(evt.status);
+        const badge = document.createElement('span');
+        badge.className = `inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border ${badgeCfg.cls}`;
+        badge.textContent = badgeCfg.label;
+        colStatus.appendChild(badge);
+
+        if (Array.isArray(evt.redactions) && evt.redactions.length > 0) {
+          const dlpBadge = document.createElement('span');
+          dlpBadge.className = 'inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-[#A855F7]/20 border-[#A855F7]/50 text-[#D8B4FE]';
+          dlpBadge.textContent = `DLP (${evt.redactions.length})`;
+          colStatus.appendChild(dlpBadge);
+        }
+
+        // Column 4: Latency
+        const colLatency = document.createElement('div');
+        colLatency.className = 'col-span-2 text-right text-[#9AA3B2]';
+        colLatency.textContent = evt.latency_ms == null ? '...' : `${evt.latency_ms} ms`;
+
+        // Column 5: Tokens
+        const colTokens = document.createElement('div');
+        colTokens.className = 'col-span-2 text-right text-[#ECEFF4]';
+        colTokens.textContent = `~${evt.total_tokens_est ?? 0} tok`;
+
+        summary.appendChild(colTime);
+        summary.appendChild(colTool);
+        summary.appendChild(colStatus);
+        summary.appendChild(colLatency);
+        summary.appendChild(colTokens);
+        details.appendChild(summary);
+
+        // Expandable Body
+        const body = document.createElement('div');
+        body.className = 'px-4 pb-4 pt-2 border-t border-wire/60 bg-[#14171B] space-y-3';
+
+        if (evt.block_reason) {
+          const alertBox = document.createElement('div');
+          alertBox.className = 'rounded-md border border-[#EF4444]/40 bg-[#EF4444]/10 px-3 py-2 text-xs text-[#FCA5A5] mono';
+          alertBox.textContent = evt.block_reason;
+          body.appendChild(alertBox);
+        }
+
+        if (Array.isArray(evt.redactions) && evt.redactions.length > 0) {
+          const dlpAlert = document.createElement('div');
+          dlpAlert.className = 'rounded-md border border-[#A855F7]/40 bg-[#A855F7]/15 px-3 py-2 text-xs text-[#E9D5FF] mono';
+          dlpAlert.textContent = `DLP Shield redacted ${evt.redactions.length} secret(s) in transit: ${evt.redactions.join(', ')}`;
+          body.appendChild(dlpAlert);
+        }
+
+        const metaLine = document.createElement('div');
+        metaLine.className = 'flex flex-wrap gap-4 text-[11px] mono text-[#9AA3B2]';
+        metaLine.textContent = `ID: ${evt.event_id}  |  JSON-RPC id: ${evt.rpc_id ?? 'notification'}  |  Tokens (in/out): ${evt.request_tokens_est}/${evt.response_tokens_est}`;
+        body.appendChild(metaLine);
+
+        const grid = document.createElement('div');
+        grid.className = 'grid grid-cols-1 lg:grid-cols-2 gap-3';
+        grid.appendChild(buildJsonBlock('Request (JSON-RPC Input)', evt.request_payload));
+        grid.appendChild(buildJsonBlock('Response (JSON-RPC Output)', evt.response_payload));
+        body.appendChild(grid);
+
+        details.appendChild(body);
+        return details;
+      }
+
+      function matchesFilters(evt) {
+        if (state.filterStatus === 'REDACTED') {
+          if (!Array.isArray(evt.redactions) || evt.redactions.length === 0) return false;
+        } else if (state.filterStatus !== 'ALL' && evt.status !== state.filterStatus) {
+          return false;
+        }
+        if (state.searchQuery) {
+          const redactionsStr = Array.isArray(evt.redactions) ? evt.redactions.join(' ') : '';
+          const haystack = `${evt.tool_name || ''} ${evt.method || ''} ${evt.block_reason || ''} ${redactionsStr}`.toLowerCase();
+          if (!haystack.includes(state.searchQuery)) {
+            return false;
+          }
+        }
+        return true;
+      }
+
+      function renderTimeline() {
+        const openIds = new Set();
+        elTimelineList.querySelectorAll('details[open]').forEach((d) => {
+          if (d.dataset.eventId) openIds.add(d.dataset.eventId);
+        });
+
+        const fragment = document.createDocumentFragment();
+        let visibleCount = 0;
+
+        for (let i = state.order.length - 1; i >= 0; i--) {
+          const evt = state.eventsById.get(state.order[i]);
+          if (!evt || !matchesFilters(evt)) continue;
+          const row = buildEventRow(evt);
+          if (openIds.has(evt.event_id)) row.open = true;
+          fragment.appendChild(row);
+          visibleCount++;
+        }
+
+        elTimelineList.replaceChildren(fragment);
+        elTimelineEmpty.style.display = visibleCount === 0 ? 'block' : 'none';
+      }
+
+      function upsertEvent(evt) {
+        if (!state.eventsById.has(evt.event_id)) {
+          state.order.push(evt.event_id);
+        }
+        state.eventsById.set(evt.event_id, evt);
+      }
+
+      document.querySelectorAll('.filter-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.filterStatus = btn.dataset.filter || 'ALL';
+          document.querySelectorAll('.filter-btn').forEach((b) => {
+            const active = b === btn;
+            b.className = active
+              ? 'filter-btn px-3 py-1.5 rounded-md text-xs font-semibold border border-[#38BDF8]/50 bg-[#38BDF8]/15 text-[#38BDF8] cursor-pointer'
+              : 'filter-btn px-3 py-1.5 rounded-md text-xs font-semibold border border-wire bg-panel text-[#9AA3B2] hover:text-white cursor-pointer';
+          });
+          renderTimeline();
+        });
+      });
+
+      elSearch.addEventListener('input', (e) => {
+        state.searchQuery = (e.target.value || '').trim().toLowerCase();
+        renderTimeline();
+      });
+
+      document.getElementById('btn-export').addEventListener('click', () => {
+        window.location.href = '/api/export';
+      });
+
+      let reconnectDelay = 800;
+      function connectWS() {
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+        ws.addEventListener('open', () => {
+          reconnectDelay = 800;
+          elWsDot.className = 'w-2 h-2 rounded-full bg-[#10B981] live-dot';
+          elWsLabel.textContent = 'Live (WS)';
+        });
+
+        ws.addEventListener('message', (msgEvent) => {
+          try {
+            const data = JSON.parse(msgEvent.data);
+            if (data.type === 'snapshot') {
+              state.sessionId = data.session_id || '';
+              if (Array.isArray(data.target_command)) {
+                elTargetCmd.textContent = `$ ${data.target_command.join(' ')}`;
+              }
+              if (data.policy) {
+                state.dlpEnabled = data.policy.dlp_enabled !== false;
+                elPolicyMeta.textContent = `Circuit Breaker Policy: max ${data.policy.max_identical_calls} identical consecutive calls / ${data.policy.window_seconds}s (${data.policy.error_mode})`;
+              }
+              state.eventsById.clear();
+              state.order = [];
+              (data.events || []).forEach(upsertEvent);
+              updateStats(data.stats);
+              renderTimeline();
+            } else if (data.type === 'event_upsert' && data.event) {
+              upsertEvent(data.event);
+              updateStats(data.stats);
+              renderTimeline();
+            }
+          } catch (err) {
+            console.error('FuseWall WS parse error:', err);
+          }
+        });
+
+        ws.addEventListener('close', () => {
+          elWsDot.className = 'w-2 h-2 rounded-full bg-[#F59E0B]';
+          elWsLabel.textContent = 'Reconnecting...';
+          setTimeout(connectWS, reconnectDelay);
+          reconnectDelay = Math.min(reconnectDelay * 1.5, 5000);
+        });
+      }
+
+      connectWS();
+    })();
+  </script>
+</body>
+</html>
