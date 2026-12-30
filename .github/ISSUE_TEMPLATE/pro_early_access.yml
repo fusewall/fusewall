@@ -1,5 +1,5 @@
 name: "FuseWall Pro & Team — Early Access"
-description: "Request early access or a pilot license for FuseWall Pro ($19/mo) or FuseWall Team ($99/mo)."
+description: "Request early access or a pilot license for FuseWall Pro (€29/mo), Team (€249/mo), or Enterprise."
 title: "[Early Access] FuseWall Pro / Team"
 labels: ["early-access", "pro"]
 body:
@@ -13,9 +13,9 @@ body:
     attributes:
       label: "Which plan are you interested in?"
       options:
-        - "FuseWall Pro — $19/mo per developer (Policy Packs, Signed PDF/HMAC Audits, Priority Support)"
-        - "FuseWall Team — $99/mo up to 10 seats (Centralized Policies, Cloud Run HTTP Gateway, SIEM/S3 Export)"
-        - "Enterprise / Custom Deployment"
+        - "FuseWall Pro — €29/mo per developer (3 machine activations, Enterprise Policy Packs, Priority Support)"
+        - "FuseWall Team — €249/mo up to 10 seats / 15 machines (Team Policy Packs, Cloud Run HTTP Early Access, SIEM/S3 Roadmap)"
+        - "Enterprise / Custom Deployment (Unlimited seats, Custom Policy Packs, SSO/SAML, Dedicated SLA)"
     validations:
       required: true
   - type: dropdown
