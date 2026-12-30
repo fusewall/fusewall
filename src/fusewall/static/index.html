@@ -279,6 +279,9 @@
         return String(cmdStr || '').replace(/\/(?:home|Users)\/[^/\s]+/g, '~');
       }
 
+      const csrfMeta = document.querySelector('meta[name="fusewall-token"]');
+      const csrfToken = csrfMeta ? (csrfMeta.getAttribute('content') || '') : '';
+
       async function sendApprovalDecision(eventId, approved, btnGroup) {
         if (btnGroup) {
           btnGroup.querySelectorAll('button').forEach((b) => { b.disabled = true; b.classList.add('opacity-50'); });
@@ -286,7 +289,10 @@
         try {
           await fetch(`/api/approvals/${encodeURIComponent(eventId)}/decide`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'X-FuseWall-Token': csrfToken,
+            },
             body: JSON.stringify({ approved: Boolean(approved) }),
           });
         } catch (err) {
@@ -655,7 +661,7 @@
       let reconnectDelay = 800;
       function connectWS() {
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const ws = new WebSocket(`${proto}//${location.host}/ws`);
+        const ws = new WebSocket(`${proto}//${location.host}/ws?token=${encodeURIComponent(csrfToken)}`);
 
         ws.addEventListener('open', () => {
           reconnectDelay = 800;

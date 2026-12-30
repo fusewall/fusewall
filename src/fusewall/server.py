@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import uvicorn
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -51,9 +53,70 @@ def create_dashboard_app(
     approvals: ApprovalManager | None = None,
     policy_metadata: dict[str, Any] | None = None,
     license_status: LicenseStatus | None = None,
+    host: str = "127.0.0.1",
+    allowed_hosts: set[str] | None = None,
 ) -> FastAPI:
     """Build the FastAPI application serving the live FuseWall inspector UI and audit API."""
     app = FastAPI(title="FuseWall Inspector", docs_url=None, redoc_url=None)
+    session_token = secrets.token_urlsafe(32)
+    base_hosts = {"127.0.0.1", "localhost", "::1", "testserver"}
+    clean_cfg_host = host.strip().lower().strip("[]")
+    if clean_cfg_host and clean_cfg_host != "0.0.0.0":
+        base_hosts.add(clean_cfg_host)
+    allowed_hostnames = {h.lower().strip("[]") for h in (allowed_hosts or base_hosts)}
+
+    def _extract_hostname(host_header: str) -> str:
+        raw = (host_header or "").strip().lower()
+        if not raw:
+            return ""
+        if raw.startswith("["):
+            end = raw.find("]")
+            return raw[1:end] if end != -1 else raw.lstrip("[")
+        return raw.split(":", 1)[0]
+
+    def _is_host_allowed(host_header: str) -> bool:
+        return _extract_hostname(host_header) in allowed_hostnames
+
+    def _is_origin_allowed(origin_header: str) -> bool:
+        if not origin_header:
+            return True
+        if origin_header.strip().lower() == "null":
+            return False
+        parsed = urlparse(origin_header)
+        return (parsed.hostname or "").lower() in allowed_hostnames
+
+    @app.middleware("http")
+    async def security_guard_middleware(request: Request, call_next: Any) -> Any:
+        if not _is_host_allowed(request.headers.get("host", "")):
+            return JSONResponse(
+                {"error": "Forbidden Host header (DNS rebinding protection)"},
+                status_code=403,
+            )
+        sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+        if sec_fetch_site == "cross-site":
+            return JSONResponse(
+                {"error": "Cross-site requests are forbidden"},
+                status_code=403,
+            )
+        if not _is_origin_allowed(request.headers.get("origin", "")):
+            return JSONResponse(
+                {"error": "Forbidden Origin header"},
+                status_code=403,
+            )
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            provided = request.headers.get("x-fusewall-token") or ""
+            if not secrets.compare_digest(provided, session_token):
+                return JSONResponse(
+                    {"error": "Missing or invalid X-FuseWall-Token"},
+                    status_code=403,
+                )
+        response = await call_next(request)
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
     policy_dict = {
         **breaker_config.to_dict(),
         "dlp_enabled": dlp_enabled,
@@ -65,7 +128,8 @@ def create_dashboard_app(
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:
         html = STATIC_INDEX_PATH.read_text(encoding="utf-8")
-        return HTMLResponse(content=html)
+        meta = f'  <meta name="fusewall-token" content="{session_token}" />\n</head>'
+        return HTMLResponse(content=html.replace("</head>", meta, 1))
 
     @app.get("/api/health")
     async def health() -> JSONResponse:
@@ -129,6 +193,16 @@ def create_dashboard_app(
 
     @app.websocket("/ws")
     async def websocket_stream(ws: WebSocket) -> None:
+        sec_fetch_site = (ws.headers.get("sec-fetch-site") or "").strip().lower()
+        provided_token = ws.query_params.get("token") or ""
+        if (
+            not _is_host_allowed(ws.headers.get("host", ""))
+            or sec_fetch_site == "cross-site"
+            or not _is_origin_allowed(ws.headers.get("origin", ""))
+            or not secrets.compare_digest(provided_token, session_token)
+        ):
+            await ws.close(code=1008)
+            return
         await ws.accept()
         queue = telemetry.subscribe()
         try:
@@ -163,6 +237,11 @@ class DashboardRunner:
     def __init__(self, app: FastAPI, host: str = "127.0.0.1", port: int = 4040) -> None:
         self.host = host
         self.port = port
+        if host.strip().lower().strip("[]") not in ("127.0.0.1", "localhost", "::1"):
+            logger.warning(
+                "Dashboard bound to non-loopback host '%s'. Do not expose FuseWall Inspector to shared or untrusted networks.",
+                host,
+            )
         config = uvicorn.Config(
             app=app,
             host=host,

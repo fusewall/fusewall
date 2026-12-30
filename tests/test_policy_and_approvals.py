@@ -197,6 +197,14 @@ async def test_e2e_policy_block_human_approval_approve_and_deny_plus_report() ->
                     pass
                 await asyncio.sleep(0.05)
 
+            home_resp = await client.get("/")
+            assert home_resp.status_code == 200
+            import re as _re
+
+            token_match = _re.search(r'name="fusewall-token"\s+content="([^"]+)"', home_resp.text)
+            assert token_match is not None
+            csrf_token = token_match.group(1)
+
             # 1. Hard-blocked destructive SQL never reaches mock_mcp_server.py
             drop_resp = await _send_and_recv(
                 proc,
@@ -232,7 +240,15 @@ async def test_e2e_policy_block_human_approval_approve_and_deny_plus_report() ->
                 await asyncio.sleep(0.05)
             assert pending_id is not None
 
-            decide_ok = await client.post(f"/api/approvals/{pending_id}/decide", json={"approved": True})
+            # Reject unauthenticated CSRF POST without X-FuseWall-Token
+            decide_unauth = await client.post(f"/api/approvals/{pending_id}/decide", json={"approved": True})
+            assert decide_unauth.status_code == 403
+
+            decide_ok = await client.post(
+                f"/api/approvals/{pending_id}/decide",
+                headers={"X-FuseWall-Token": csrf_token},
+                json={"approved": True},
+            )
             assert decide_ok.status_code == 200
 
             approved_line = await asyncio.wait_for(proc.stdout.readline(), timeout=5.0)
@@ -262,7 +278,11 @@ async def test_e2e_policy_block_human_approval_approve_and_deny_plus_report() ->
                 await asyncio.sleep(0.05)
             assert deny_id is not None
 
-            decide_no = await client.post(f"/api/approvals/{deny_id}/decide", json={"approved": False})
+            decide_no = await client.post(
+                f"/api/approvals/{deny_id}/decide",
+                headers={"X-FuseWall-Token": csrf_token},
+                json={"approved": False},
+            )
             assert decide_no.status_code == 200
 
             denied_line = await asyncio.wait_for(proc.stdout.readline(), timeout=5.0)
@@ -299,3 +319,75 @@ async def test_e2e_policy_block_human_approval_approve_and_deny_plus_report() ->
             assert "Approval: DENIED" in html_resp.text
     finally:
         await _shutdown(proc)
+
+
+def test_dashboard_blocks_dns_rebinding_csrf_clickjacking_and_unauth_ws() -> None:
+    """Verify Host/Origin/Sec-Fetch-Site guards, clickjacking headers, CSRF token, and WS auth."""
+    import re as _re
+
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    from fusewall.breaker import CircuitBreakerConfig
+    from fusewall.policy import ApprovalManager
+    from fusewall.server import create_dashboard_app
+    from fusewall.telemetry import TelemetryStore
+
+    app = create_dashboard_app(
+        telemetry=TelemetryStore(target_command=["python", "mock.py"]),
+        breaker_config=CircuitBreakerConfig(),
+        approvals=ApprovalManager(interactive_enabled=True),
+    )
+    client = TestClient(app)
+
+    # 1. DNS Rebinding blocked
+    bad_host = client.get("/api/events", headers={"Host": "evil.attacker.com:4040"})
+    assert bad_host.status_code == 403
+
+    # 2. Cross-site browser probe blocked
+    cross_site = client.get("/api/events", headers={"Sec-Fetch-Site": "cross-site"})
+    assert cross_site.status_code == 403
+
+    # 3. External & sandboxed-iframe ('null') origins blocked
+    bad_origin = client.get("/api/events", headers={"Origin": "https://evil.attacker.com"})
+    assert bad_origin.status_code == 403
+    null_origin = client.get("/api/events", headers={"Origin": "null"})
+    assert null_origin.status_code == 403
+
+    # 4. Clickjacking headers & CSRF token injection on GET /
+    home = client.get("/")
+    assert home.status_code == 200
+    assert home.headers.get("x-frame-options") == "DENY"
+    assert "frame-ancestors 'none'" in (home.headers.get("content-security-policy") or "")
+    token_match = _re.search(r'name="fusewall-token"\s+content="([^"]+)"', home.text)
+    assert token_match is not None
+    token = token_match.group(1)
+
+    # 5. Mutating POST requires valid X-FuseWall-Token
+    assert client.post("/api/approvals/evt-0001/decide", json={"approved": True}).status_code == 403
+    assert (
+        client.post(
+            "/api/approvals/evt-0001/decide",
+            headers={"X-FuseWall-Token": "wrong-token"},
+            json={"approved": True},
+        ).status_code
+        == 403
+    )
+    # Valid token passes auth guard (404 because evt-0001 is not pending)
+    assert (
+        client.post(
+            "/api/approvals/evt-0001/decide",
+            headers={"X-FuseWall-Token": token},
+            json={"approved": True},
+        ).status_code
+        == 404
+    )
+
+    # 6. WebSocket requires valid ?token= query parameter
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws"):
+            pass
+
+    with client.websocket_connect(f"/ws?token={token}") as ws:
+        snapshot = ws.receive_json()
+        assert snapshot["type"] == "snapshot"

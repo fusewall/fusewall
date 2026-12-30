@@ -174,6 +174,7 @@ async def _async_main(
             approvals=approvals,
             policy_metadata=policy_engine.to_metadata() if policy_engine is not None else None,
             license_status=license_status,
+            host=host,
         )
         dashboard = DashboardRunner(app=app, host=host, port=port)
         await dashboard.start()
