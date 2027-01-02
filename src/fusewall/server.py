@@ -123,7 +123,7 @@ def create_dashboard_app(
         **(policy_metadata or {"policy_loaded": False, "policy_rules_count": 0}),
     }
     lic_obj = license_status or LicenseStatus(active=False, tier="community")
-    license_dict = {**lic_obj.to_dict(), "upgrade_url": DEFAULT_UPGRADE_URL}
+    license_dict = {**lic_obj.to_dict(), "upgrade_url": None}
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> HTMLResponse:

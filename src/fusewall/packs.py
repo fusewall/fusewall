@@ -1,4 +1,4 @@
-"""Built-in Enterprise Security Policy Packs unlocked with FuseWall Pro / Team licenses."""
+"""Built-in FuseWall Security Policy Packs (100% MIT open-source)."""
 
 from __future__ import annotations
 

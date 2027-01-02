@@ -18,7 +18,7 @@ LicenseSource = Literal["none", "cache", "polar_api"]
 # Public Polar.sh organization UUID & checkout URL (no secret tokens in public CLI).
 DEFAULT_POLAR_ORG_ID = "86b5eab5-21cb-42ec-90b3-4726dc398764"
 POLAR_VALIDATE_URL = "https://api.polar.sh/v1/customer-portal/license-keys/validate"
-DEFAULT_UPGRADE_URL = "https://buy.polar.sh/polar_cl_jJQ6NE4Fsl4vMxUpaPyyBxmuG5H3G58cBnExM3eGLpj"
+DEFAULT_UPGRADE_URL = "https://github.com/fusewall/fusewall"
 CACHE_TTL_SECONDS = 7 * 86400
 
 

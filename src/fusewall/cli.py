@@ -98,23 +98,23 @@ def _build_parser() -> argparse.ArgumentParser:
         "--policy-pack",
         choices=sorted(ENTERPRISE_PACKS.keys()),
         default=None,
-        help="Load a built-in FuseWall Pro/Team Enterprise Policy Pack (requires active license)",
+        help="Load a built-in FuseWall Security Policy Pack (MIT open-source)",
     )
     parser.add_argument(
         "--list-packs",
         action="store_true",
-        help="List available FuseWall Enterprise Policy Packs and exit",
+        help="List available built-in FuseWall Security Policy Packs and exit",
     )
     parser.add_argument(
         "--activate-license",
         default=None,
         metavar="LICENSE_KEY",
-        help="Validate and activate a Polar.sh FuseWall Pro/Team license key and exit",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--license-status",
         action="store_true",
-        help="Check current FuseWall Pro/Team license status and exit",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--verify-audit",
@@ -269,8 +269,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 status.source,
             )
             return 0
-        logger.info("FuseWall License: Community (MIT). Upgrade at %s", DEFAULT_UPGRADE_URL)
-        return 1
+        logger.info("FuseWall License: Open-Source MIT (all built-in policy packs unlocked).")
+        return 0
 
     if not target_cmd:
         remainder = list(ns.command)
@@ -285,14 +285,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     policy_bundle: PolicyConfigBundle | None = None
     if ns.policy_pack:
-        if not license_status.active:
-            logger.error(
-                "Enterprise Policy Pack '%s' requires an active FuseWall Pro or Team license.\n"
-                "Get a license key at %s and activate with: fusewall --activate-license FW_PRO_...",
-                ns.policy_pack,
-                DEFAULT_UPGRADE_URL,
-            )
-            return 2
         policy_bundle = load_enterprise_pack(ns.policy_pack)
 
     policy_path = ns.policy or os.environ.get("FUSEWALL_POLICY")

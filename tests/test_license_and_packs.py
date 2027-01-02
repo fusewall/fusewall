@@ -76,7 +76,7 @@ def test_polar_license_validation_caches_for_7_days_and_supports_offline_grace(
         assert offline_status.source == "cache"
 
 
-def test_polar_revoked_license_and_cli_gating(
+def test_policy_pack_runs_free_without_license_and_optional_license_helpers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -84,12 +84,19 @@ def test_polar_revoked_license_and_cli_gating(
     monkeypatch.setenv("FUSEWALL_LICENSE_CACHE", str(cache_file))
     monkeypatch.delenv("FUSEWALL_LICENSE_KEY", raising=False)
 
-    # Unlicensed --policy-pack must exit 2
-    rc = cli_main(["--policy-pack", "sql-prod", "--", "python3", "dummy.py"])
-    assert rc == 2
+    def _close_coro(coro: Any) -> int:
+        coro.close()
+        return 0
 
-    # --list-packs works without license
+    # --policy-pack runs freely under MIT without any license key
+    with patch("fusewall.cli.asyncio.run", side_effect=_close_coro) as mock_run:
+        rc = cli_main(["--policy-pack", "sql-prod", "--no-dashboard", "--", "python3", "dummy.py"])
+        assert rc == 0
+        assert mock_run.call_count == 1
+
+    # --list-packs and --license-status succeed cleanly under MIT
     assert cli_main(["--list-packs"]) == 0
+    assert cli_main(["--license-status"]) == 0
 
     # Revoked key fails activation
     revoked_resp = {"status": "revoked", "display_key": "FW_PRO_...0000", "expires_at": None}

@@ -159,23 +159,6 @@
       font-size: 12px; line-height: 1.55; color: #D8DEE9; overflow-x: auto;
     }
 
-    /* Pricing */
-    .pricing-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-    .plan {
-      background: var(--bg-panel); border: 1px solid var(--border-wire);
-      border-radius: 14px; padding: 24px;
-      display: flex; flex-direction: column; justify-content: space-between; gap: 20px;
-    }
-    .plan-featured {
-      border-color: var(--signal-cyan);
-      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25);
-    }
-    .plan-name { font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary); }
-    .plan-price { font-size: 36px; font-weight: 700; margin: 6px 0; letter-spacing: -0.03em; }
-    .plan-price span { font-size: 14px; font-weight: 400; color: var(--text-secondary); }
-    .plan ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: var(--text-secondary); }
-    .plan li::before { content: "▸ "; color: var(--signal-emerald); font-family: "JetBrains Mono", monospace; }
-
     /* Policy Packs */
     .pack-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 24px; }
     .pack-card {
@@ -188,21 +171,11 @@
     .pack-tag {
       font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em;
       padding: 2px 8px; border-radius: 999px;
-      background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3);
-      color: var(--signal-cyan);
+      background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.35);
+      color: var(--signal-emerald);
     }
     .pack-title { font-size: 15px; font-weight: 600; }
     .pack-desc { font-size: 13px; color: var(--text-secondary); margin: 0; }
-
-    .enterprise-bar {
-      margin-top: 20px;
-      background: var(--bg-panel);
-      border: 1px solid var(--border-wire);
-      border-radius: 12px;
-      padding: 18px 22px;
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
-    }
-    .enterprise-bar p { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }
 
     footer {
       border-top: 1px solid var(--border-wire);
@@ -213,7 +186,7 @@
     }
 
     @media (max-width: 900px) {
-      .pipe-grid, .shots-grid, .two-col, .pricing-grid, .pack-grid { grid-template-columns: 1fr; }
+      .pipe-grid, .shots-grid, .two-col, .pack-grid { grid-template-columns: 1fr; }
       .nav-links { display: none; }
     }
   </style>
@@ -232,33 +205,33 @@
       <div class="nav-links">
         <a href="#how">How it works</a>
         <a href="#policy">YAML Policy &amp; Audit</a>
-        <a href="#pricing">Pro &amp; Team</a>
+        <a href="#packs">Policy Packs</a>
         <a href="https://github.com/fusewall/fusewall" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://pypi.org/project/fusewall/" target="_blank" rel="noopener noreferrer">PyPI</a>
       </div>
-      <a class="btn btn-primary" href="https://buy.polar.sh/polar_cl_jJQ6NE4Fsl4vMxUpaPyyBxmuG5H3G58cBnExM3eGLpj" target="_blank" rel="noopener noreferrer">
-        Get FuseWall Pro
+      <a class="btn btn-primary" href="https://github.com/fusewall/fusewall" target="_blank" rel="noopener noreferrer">
+        Star on GitHub
       </a>
     </div>
   </nav>
 
   <main class="wrap">
     <div class="hero">
-      <div class="eyebrow mono">v0.4.0 · Open-Source MIT Core · Works with Antigravity, Cursor &amp; Claude Desktop</div>
+      <div class="eyebrow mono">v0.4.0 · 100% Open-Source MIT · Works with Antigravity, Cursor &amp; Claude Desktop</div>
       <h1>The local runtime firewall for MCP AI agents.</h1>
       <p class="lead">
         Stop AI agents from leaking <code>.env</code> secrets to cloud LLMs, running destructive <code>DROP TABLE</code> / <code>rm -rf</code> calls without approval, or burning tokens in runaway loops — with zero code changes to your MCP servers.
       </p>
 
       <div class="cmd-bar mono">
-        <code><span class="prompt">$</span>uvx fusewall --policy fusewall.yaml -- python3 my_mcp_server.py</code>
+        <code><span class="prompt">$</span>uvx fusewall --policy-pack sql-prod -- python3 my_mcp_server.py</code>
         <button id="copy-cmd" type="button" class="btn btn-ghost mono" style="padding:6px 12px;font-size:12px;">Copy</button>
       </div>
 
       <div class="cta-row">
-        <a class="btn btn-primary" href="#pricing">View Pro &amp; Team Pricing</a>
+        <a class="btn btn-primary" href="https://pypi.org/project/fusewall/" target="_blank" rel="noopener noreferrer">Install via PyPI (uvx)</a>
         <a class="btn btn-ghost" href="https://github.com/fusewall/fusewall" target="_blank" rel="noopener noreferrer">Star on GitHub</a>
-        <a class="btn btn-ghost" href="https://pypi.org/project/fusewall/" target="_blank" rel="noopener noreferrer">PyPI Package</a>
+        <a class="btn btn-ghost" href="#packs">Built-in Policy Packs</a>
       </div>
 
       <div class="schematic" id="how">
@@ -363,7 +336,7 @@ rules:
         <div class="pack-card">
           <div class="pack-card-head">
             <span class="pack-slug mono">--policy-pack sql-prod</span>
-            <span class="pack-tag mono">Pro &amp; Team</span>
+            <span class="pack-tag mono">Built-in · MIT</span>
           </div>
           <div class="pack-title">Production SQL Guardrails</div>
           <p class="pack-desc">Blocks <code>DROP</code>, <code>TRUNCATE</code>, <code>GRANT ALL</code>, <code>REVOKE</code>, <code>INTO OUTFILE</code> &amp; <code>pg_read_server_files</code>. Gates <code>DELETE</code>/<code>UPDATE</code>/<code>ALTER</code> behind live Approve/Deny and redacts <code>PGPASSWORD</code> &amp; Bearer tokens.</p>
@@ -371,7 +344,7 @@ rules:
         <div class="pack-card">
           <div class="pack-card-head">
             <span class="pack-slug mono">--policy-pack pci-hipaa</span>
-            <span class="pack-tag mono">Pro &amp; Team</span>
+            <span class="pack-tag mono">Built-in · MIT</span>
           </div>
           <div class="pack-title">PCI-DSS / HIPAA / GDPR DLP Pack</div>
           <p class="pack-desc">Redacts Credit Card PANs, IBANs, US SSNs, GCP keys (<code>AIza...</code>) &amp; Azure storage keys in transit. Blocks unapproved <code>pg_dump</code>, <code>mysqldump</code>, <code>mongodump</code>, <code>aws s3 sync</code> &amp; <code>gsutil rsync</code>.</p>
@@ -379,7 +352,7 @@ rules:
         <div class="pack-card">
           <div class="pack-card-head">
             <span class="pack-slug mono">--policy-pack k8s-terraform</span>
-            <span class="pack-tag mono">Pro &amp; Team</span>
+            <span class="pack-tag mono">Built-in · MIT</span>
           </div>
           <div class="pack-title">Kubernetes / Terraform / AWS Guardrails</div>
           <p class="pack-desc">Blocks <code>terraform destroy</code>, <code>kubectl delete namespace/pv/pvc</code>, <code>helm uninstall</code> &amp; IAM key creation. Gates <code>apply</code>/<code>patch</code>/<code>exec</code> and <code>kubectl get secret</code> behind human approval.</p>
@@ -387,69 +360,11 @@ rules:
         <div class="pack-card">
           <div class="pack-card-head">
             <span class="pack-slug mono">--policy-pack workstation-strict</span>
-            <span class="pack-tag mono">Pro &amp; Team</span>
+            <span class="pack-tag mono">Built-in · MIT</span>
           </div>
           <div class="pack-title">Zero-Trust Workstation Isolation</div>
           <p class="pack-desc">Blocks access to <code>.ssh/</code>, <code>.aws/credentials</code>, <code>.kube/config</code>, <code>.gnupg/</code>, <code>.netrc</code>, <code>.npmrc</code>, <code>.pypirc</code>, <code>/etc/shadow</code> &amp; destructive <code>rm -rf</code>. Gates direct shell execution tools.</p>
         </div>
-      </div>
-    </section>
-
-    <section id="pricing">
-      <h2>Simple Open-Core Pricing</h2>
-      <p class="section-sub">
-        Start free forever with the MIT open-source CLI. Upgrade when your engineering team needs turnkey compliance policy packs, priority support, or enterprise rollout across workstations.
-      </p>
-      <div class="pricing-grid">
-        <div class="plan">
-          <div>
-            <div class="plan-name mono">Community · MIT</div>
-            <div class="plan-price">€0 <span>/ forever</span></div>
-            <ul>
-              <li>Transparent <code>stdio</code> proxy &amp; live <code>localhost:4040</code> X-Ray</li>
-              <li>Built-in DLP secret redaction &amp; loop circuit breaker</li>
-              <li>Local <code>fusewall.yaml</code> rules &amp; Human-in-the-Loop approvals</li>
-              <li>Signed <code>SHA-256</code> JSON &amp; printable PDF audit export</li>
-            </ul>
-          </div>
-          <a class="btn btn-ghost" href="https://github.com/fusewall/fusewall" target="_blank" rel="noopener noreferrer">Install with uvx</a>
-        </div>
-
-        <div class="plan plan-featured">
-          <div>
-            <div class="plan-name mono" style="color:var(--signal-cyan);">FuseWall Pro · Active in v0.4</div>
-            <div class="plan-price">€29 <span>/ dev / mo · 3 machines</span></div>
-            <ul>
-              <li>Everything in Community MIT</li>
-              <li>4 Enterprise Policy Packs (<code>sql-prod</code>, <code>pci-hipaa</code>, <code>k8s-terraform</code>, <code>workstation-strict</code>)</li>
-              <li>Priority support &amp; managed pack updates</li>
-              <li>Roadmap (v0.5): Streamable HTTP &amp; Cloud Run IAM bridge</li>
-            </ul>
-          </div>
-          <a class="btn btn-primary" href="https://buy.polar.sh/polar_cl_jJQ6NE4Fsl4vMxUpaPyyBxmuG5H3G58cBnExM3eGLpj" target="_blank" rel="noopener noreferrer">Buy FuseWall Pro — €29/mo</a>
-        </div>
-
-        <div class="plan">
-          <div>
-            <div class="plan-name mono">FuseWall Team · Active in v0.4</div>
-            <div class="plan-price">€249 <span>/ mo · up to 10 seats (15 machines)</span></div>
-            <ul>
-              <li>Everything in Pro across up to 10 engineers</li>
-              <li>15 workstation/server license activations included</li>
-              <li>Roadmap (v0.5): Streamable HTTP &amp; Cloud Run IAM bridge</li>
-              <li>Early Access: Centralized Shadow MCP inventory &amp; SIEM / S3 export</li>
-            </ul>
-          </div>
-          <a class="btn btn-ghost" href="https://buy.polar.sh/polar_cl_LUvQAE5IUDGnV6euwX2Dn03sUrfM3b9W4iV9J1LPVUe" target="_blank" rel="noopener noreferrer">Buy FuseWall Team — €249/mo</a>
-        </div>
-      </div>
-
-      <div class="enterprise-bar">
-        <div>
-          <strong>Enterprise Deployment — Custom</strong>
-          <p>Need 10+ seats, custom compliance packs, SSO/SAML, private registry, or a dedicated SLA?</p>
-        </div>
-        <a class="btn btn-ghost" href="https://github.com/fusewall/fusewall/issues/new?template=pro_early_access.yml" target="_blank" rel="noopener noreferrer">Request Enterprise quote →</a>
       </div>
     </section>
   </main>
@@ -468,7 +383,7 @@ rules:
       const btn = document.getElementById('copy-cmd');
       if (!btn || !navigator.clipboard) return;
       btn.addEventListener('click', () => {
-        navigator.clipboard.writeText('uvx fusewall --policy fusewall.yaml -- python3 my_mcp_server.py').then(() => {
+        navigator.clipboard.writeText('uvx fusewall --policy-pack sql-prod -- python3 my_mcp_server.py').then(() => {
           btn.textContent = 'Copied';
           setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
         });
